@@ -27,6 +27,8 @@ import type {
   RunProgressEvent,
   RunResult,
   RunState,
+  SemanticReviewUiState,
+  ScanResult,
   SaveSettingsRequest,
   WikiPageContent,
   WikiPageMeta,
@@ -42,6 +44,9 @@ import {
 } from './config';
 import { isLlmError, providerLabel, toLlmError } from './llm/errors';
 import { runLint } from './pipeline/lint';
+import { scanFolder } from './pipeline/scanner';
+import { selectReviewedSources } from './pipeline/sourceReview';
+import { reviewWikiSemantics } from './pipeline/semanticReview';
 import { askWiki, saveQueryAnswer } from './pipeline/ask';
 import { ingestWiki } from './pipeline/ingest';
 import { buildWikiGraph, getPageContent, persistGraph, resolvePagePath } from './pipeline/graph';
@@ -59,6 +64,10 @@ const MAX_LOGS = 60;
 const WATCH_DEBOUNCE_MS = 350;
 const VALID_TABS: readonly PanelTab[] = ['wiki', 'graph', 'result', 'wikis', 'settings'];
 const VALID_PROVIDERS: readonly ProviderId[] = ['vscode-lm', 'openai', 'anthropic', 'gemini'];
+
+interface SourcePickItem extends vscode.QuickPickItem {
+  path: string;
+}
 
 function emptyGraph(): GraphData {
   return { nodes: [], edges: [], generatedAt: isoDateTime() };
@@ -178,6 +187,8 @@ export class OpenLlmPanel {
   private pendingOpenAsk = false;
   private pendingQuestion: string | null = null;
   private pendingLint = false;
+  private pendingSemanticReview = false;
+  private semanticReviewAbort: AbortController | null = null;
   private snapshot: Snapshot = { kb: null, pages: [], graph: emptyGraph() };
   private runState: RunState = idleRunState();
   private abortRun: AbortController | null = null;
@@ -190,6 +201,8 @@ export class OpenLlmPanel {
   private lastNotifiedError: string | null = null;
   private library: WikiLibraryItem[] = [];
   private generationQueue: GenerationQueueItem[] = [];
+  private readonly reviewedScans = new Map<string, ScanResult>();
+  private readonly pendingSourceReviews = new Set<string>();
   private activeQueueItemId: string | null = null;
   private processingQueue = false;
 
@@ -279,6 +292,8 @@ export class OpenLlmPanel {
 
   private handlePanelDisposed(): void {
     this.abortRun?.abort();
+    this.semanticReviewAbort?.abort();
+    this.semanticReviewAbort = null;
     this.abortRun = null;
     this.askAbort?.abort();
     this.askAbort = null;
@@ -378,6 +393,9 @@ export class OpenLlmPanel {
     this.askState = null;
     this.pendingQuestion = null;
     this.pendingLint = false;
+    this.semanticReviewAbort?.abort();
+    this.semanticReviewAbort = null;
+    this.pendingSemanticReview = false;
     this.pendingOpenAsk = false;
     this.setupWatcher();
     await this.updateHasWiki();
@@ -535,35 +553,93 @@ export class OpenLlmPanel {
     this.postQueue();
   }
 
-  /** Adiciona uma ou mais pastas à fila serial de gerações. */
-  enqueueGenerationJobs(jobs: Array<{ sourceRoot: string; kbPath: string; force?: boolean }>): void {
+  /** Revisa as fontes e só então adiciona cada pasta à fila serial de gerações. */
+  async enqueueGenerationJobs(jobs: Array<{ sourceRoot: string; kbPath: string; force?: boolean }>): Promise<void> {
     for (const job of jobs) {
       const sourceRoot = path.resolve(job.sourceRoot);
       const kbPath = path.resolve(job.kbPath);
+      const reviewKey = kbPath.toLowerCase();
       const existing = this.generationQueue.find(
         (item) =>
-          item.status === 'queued' &&
+          ['queued', 'running'].includes(item.status) &&
           path.resolve(item.kbPath).toLowerCase() === kbPath.toLowerCase()
       );
-      if (existing) {
+      if (existing || this.pendingSourceReviews.has(reviewKey)) {
         this.notice('info', `${path.basename(sourceRoot)} já está na fila de geração.`);
         continue;
       }
-      this.generationQueue.push({
-        id: randomBytes(8).toString('hex'),
-        sourceRoot,
-        kbPath,
-        name: path.basename(sourceRoot) || 'Wiki',
-        status: 'queued',
-        force: job.force === true,
-        percent: 0,
-        stageLabel: 'Na fila',
-        message: 'Aguardando a execução anterior.',
-        queuedAt: isoDateTime(),
-        startedAt: null,
-        finishedAt: null,
-        error: null,
-      });
+      this.pendingSourceReviews.add(reviewKey);
+      try {
+        const settings = await getPublicSettings(this.context.secrets);
+        const scan = await scanFolder(sourceRoot, {
+          maxFiles: settings.maxFiles,
+          maxFileBytes: settings.maxFileBytes,
+          maxTotalChars: settings.maxTotalChars,
+          excludeGlobs: settings.excludeGlobs,
+          wikiFolderName: path.basename(kbPath),
+          excludeAbsPath: kbPath,
+        });
+        if (scan.files.length === 0) {
+          const ignored = scan.skipped.length ? ` ${scan.skipped.length} arquivo(s) foram ignorados pelo scanner.` : '';
+          throw new Error(`Nenhuma fonte textual disponível para revisar.${ignored}`);
+        }
+        const items: SourcePickItem[] = scan.files.map((file) => ({
+          label: file.path,
+          path: file.path,
+          description: `${file.group} · ${file.chars.toLocaleString()} caracteres · ${Math.ceil(file.bytes / 1024)} KB`,
+          detail: file.content.replace(/\s+/g, ' ').trim().slice(0, 220) || '(arquivo sem texto de prévia)',
+          picked: true,
+        }));
+        const selected = await vscode.window.showQuickPick(items, {
+          canPickMany: true,
+          matchOnDescription: true,
+          matchOnDetail: true,
+          ignoreFocusOut: true,
+          placeHolder: `Revise as ${items.length} fontes. Desmarque o que não deve entrar e pressione Enter.`,
+          title: `Fontes para ${path.basename(sourceRoot)}`,
+        });
+        if (!selected) {
+          continue;
+        }
+        if (selected.length === 0) {
+          void vscode.window.showWarningMessage('Selecione pelo menos uma fonte para gerar a wiki.');
+          continue;
+        }
+        const reviewedScan = selectReviewedSources(scan, selected.map((item) => item.path));
+        const skippedText = scan.skipped.length
+          ? `\n\nO scanner também ignorou ${scan.skipped.length} arquivo(s) por tipo, limite ou segurança.`
+          : '';
+        const truncationText = scan.truncated ? '\n\nA varredura atingiu um limite configurado; esta prévia representa apenas os arquivos listados.' : '';
+        const answer = await vscode.window.showWarningMessage(
+          `O provedor de IA configurado receberá o conteúdo completo dos ${reviewedScan.files.length} arquivo(s) selecionado(s) (${reviewedScan.totalChars.toLocaleString()} caracteres). Arquivos desmarcados não serão enviados.\n\nEm uma reanálise, snapshots raw antigos e páginas geradas podem ser atualizados ou removidos de acordo com esse novo conjunto. Páginas editadas manualmente são preservadas.${skippedText}${truncationText}`,
+          { modal: true },
+          'Confirmar e enviar'
+        );
+        if (answer !== 'Confirmar e enviar') {
+          continue;
+        }
+        const id = randomBytes(8).toString('hex');
+        this.reviewedScans.set(id, reviewedScan);
+        this.generationQueue.push({
+          id,
+          sourceRoot,
+          kbPath,
+          name: path.basename(sourceRoot) || 'Wiki',
+          status: 'queued',
+          force: job.force === true,
+          percent: 0,
+          stageLabel: 'Na fila',
+          message: 'Aguardando a execução anterior.',
+          queuedAt: isoDateTime(),
+          startedAt: null,
+          finishedAt: null,
+          error: null,
+        });
+      } catch (error) {
+        this.notice('error', safeErrorMessage(error));
+      } finally {
+        this.pendingSourceReviews.delete(reviewKey);
+      }
     }
     if (this.generationQueue.length > 30) {
       this.generationQueue = this.generationQueue.filter((item) => ['queued', 'running'].includes(item.status)).concat(
@@ -589,6 +665,10 @@ export class OpenLlmPanel {
         item.startedAt = isoDateTime();
         this.postQueue();
         try {
+          const reviewedScan = this.reviewedScans.get(item.id);
+          if (!reviewedScan) {
+            throw new Error('A prévia aprovada expirou. Revise as fontes novamente.');
+          }
           const sourceStat = await fs.stat(item.sourceRoot);
           if (!sourceStat.isDirectory()) {
             throw new Error('A pasta escolhida para análise não existe ou não é uma pasta.');
@@ -596,7 +676,7 @@ export class OpenLlmPanel {
           await fs.mkdir(item.kbPath, { recursive: true });
           await this.setKbPath(item.kbPath);
           this.show('result');
-          await this.runGeneration(item.force, item.sourceRoot);
+          await this.runGeneration(item.force, item.sourceRoot, reviewedScan);
           item.status =
             this.runState.status === 'done'
               ? 'done'
@@ -614,6 +694,7 @@ export class OpenLlmPanel {
           item.error = item.message;
           this.notice('error', item.message);
         } finally {
+          this.reviewedScans.delete(item.id);
           item.finishedAt = isoDateTime();
           this.activeQueueItemId = null;
           this.postQueue();
@@ -933,7 +1014,10 @@ export class OpenLlmPanel {
       this.tree.refresh();
     }
     // Ações enfileiradas por comandos antes de o webview ficar pronto.
-    if (this.pendingLint) {
+    if (this.pendingSemanticReview) {
+      this.pendingSemanticReview = false;
+      await this.handleSemanticReview();
+    } else if (this.pendingLint) {
       this.pendingLint = false;
       await this.handleLint();
     } else if (this.pendingQuestion) {
@@ -992,6 +1076,50 @@ export class OpenLlmPanel {
     this.show('result');
   }
 
+  async runSemanticReviewCommand(): Promise<void> {
+    if (this.webviewReady && this.panel) {
+      await this.handleSemanticReview();
+      return;
+    }
+    this.pendingSemanticReview = true;
+    this.show('result');
+  }
+
+  private async handleSemanticReview(): Promise<void> {
+    const kbPath = this.kbPath;
+    if (!kbPath || this.runState.status === 'running' || this.semanticReviewAbort) return;
+    if (!(await isWikiFolder(kbPath))) {
+      this.notice('warn', 'Gere a wiki antes de pedir uma revisão semântica.');
+      return;
+    }
+    const consent = await vscode.window.showWarningMessage(
+      'A revisão enviará texto das páginas da wiki e caminhos de fontes do manifesto ao provedor configurado. Os snapshots raw não serão lidos. As sugestões são hipóteses, não validação factual.',
+      { modal: true }, 'Enviar para revisão'
+    );
+    if (consent !== 'Enviar para revisão') {
+      this.post({ type: 'semanticReview', state: { status: 'cancelled' } });
+      return;
+    }
+    const controller = new AbortController();
+    this.semanticReviewAbort = controller;
+    this.post({ type: 'semanticReview', state: { status: 'running' } });
+    try {
+      const settings = await getPublicSettings(this.context.secrets);
+      const provider = await buildProvider(settings, this.context.secrets, undefined, providerDeps());
+      const report = await reviewWikiSemantics({ kbPath, provider, language: settings.outputLanguage,
+        maxOutputTokens: settings.maxOutputTokens, temperature: settings.temperature, signal: controller.signal });
+      this.post({ type: 'semanticReview', state: { status: 'done', report } });
+      this.notice('success', `Revisão semântica concluída: ${report.findings.length} candidato(s).`);
+    } catch (error) {
+      const state: SemanticReviewUiState = controller.signal.aborted
+        ? { status: 'cancelled' } : { status: 'error', error: safeErrorMessage(error) };
+      this.post({ type: 'semanticReview', state });
+      if (state.status === 'error') this.notice('error', state.error ?? 'Falha na revisão semântica.');
+    } finally {
+      if (this.semanticReviewAbort === controller) this.semanticReviewAbort = null;
+    }
+  }
+
   /** Relê arquivos, recalcula grafo e atualiza árvore/painel (comando Atualizar). */
   async refreshAll(): Promise<void> {
     try {
@@ -1009,7 +1137,7 @@ export class OpenLlmPanel {
       return;
     }
     const state = await readState(kbPath);
-    this.enqueueGenerationJobs([
+    await this.enqueueGenerationJobs([
       {
         kbPath,
         sourceRoot: state?.sourceRoot || path.dirname(kbPath),
@@ -1076,6 +1204,7 @@ export class OpenLlmPanel {
           const id = typeof message.id === 'string' ? message.id : '';
           const queued = this.generationQueue.find((item) => item.id === id && item.status === 'queued');
           if (queued) {
+            this.reviewedScans.delete(queued.id);
             queued.status = 'cancelled';
             queued.stageLabel = 'Cancelada';
             queued.message = 'Geração removida da fila.';
@@ -1092,6 +1221,12 @@ export class OpenLlmPanel {
           break;
         case 'lint':
           await this.handleLint();
+          break;
+        case 'semanticReview':
+          await this.handleSemanticReview();
+          break;
+        case 'cancelSemanticReview':
+          this.semanticReviewAbort?.abort();
           break;
         case 'openExternal':
           await this.handleOpenExternal(message.url);
@@ -1512,7 +1647,7 @@ export class OpenLlmPanel {
    * Inicia uma ingestão da wiki atual. Ordem final: atualiza KB/páginas/grafo
    * → envia `wikiUpdated` → envia `run` com status `done` + `result`.
    */
-  private async runGeneration(force = false, sourceRootOverride?: string): Promise<void> {
+  private async runGeneration(force = false, sourceRootOverride?: string, reviewedScan?: ScanResult): Promise<void> {
     if (this.isRunning()) {
       this.notice('warn', 'Já existe uma geração em andamento.');
       return;
@@ -1568,6 +1703,7 @@ export class OpenLlmPanel {
         excludeGlobs: settings.excludeGlobs,
         wikiFolderName: path.basename(kbPath),
         force,
+        reviewedScan,
         signal: controller.signal,
         onProgress: (event: RunProgressEvent) => {
           this.updateRunFromProgress(this.runState, event);

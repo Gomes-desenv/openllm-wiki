@@ -186,8 +186,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             ),
           }))
         );
-        panel.show('result');
-        panel.enqueueGenerationJobs(jobs);
+        await panel.enqueueGenerationJobs(jobs);
       } catch (error) {
         const message =
           error instanceof Error && error.message

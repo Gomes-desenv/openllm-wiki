@@ -559,6 +559,39 @@ export interface LintReport {
   reportPath: string;
 }
 
+export type SemanticReviewKind = 'possible-staleness' | 'coverage-gap';
+export type SemanticReviewSeverity = 'low' | 'medium';
+
+export interface SemanticReviewFinding {
+  kind: SemanticReviewKind;
+  severity: SemanticReviewSeverity;
+  title: string;
+  rationale: string;
+  suggestedCheck: string;
+  pagePaths: string[];
+  sourcePaths: string[];
+}
+
+export interface SemanticReviewReport {
+  generatedAt: string;
+  provider: string;
+  model: string;
+  reviewedPages: string[];
+  omittedPages: number;
+  truncatedPages: number;
+  reviewedSources: string[];
+  omittedSources: number;
+  findings: SemanticReviewFinding[];
+  warnings: string[];
+  reportPath: string;
+}
+
+export interface SemanticReviewUiState {
+  status: 'running' | 'done' | 'error' | 'cancelled';
+  report?: SemanticReviewReport;
+  error?: string;
+}
+
 /* -------------------------------------------------------------------------- */
 /*                              Consulta (Query)                              */
 /* -------------------------------------------------------------------------- */
@@ -610,6 +643,7 @@ export type ExtToWebview =
   | { type: 'models'; provider: ProviderId; models: ProviderModel[]; error?: string }
   | { type: 'testResult'; ok: boolean; message: string; model?: string }
   | { type: 'lint'; report: LintReport }
+  | { type: 'semanticReview'; state: SemanticReviewUiState }
   | { type: 'ask'; payload: AskResponsePayload }
   | { type: 'tab'; tab: PanelTab; pagePath?: string; openAsk?: boolean }
   | { type: 'notice'; kind: 'info' | 'success' | 'warn' | 'error'; message: string };
@@ -629,6 +663,8 @@ export type WebviewToExt =
   | { type: 'cancelQueuedRun'; id: string }
   | { type: 'cancelRun' }
   | { type: 'lint' }
+  | { type: 'semanticReview' }
+  | { type: 'cancelSemanticReview' }
   | { type: 'openExternal'; url: string }
   | { type: 'saveSettings'; request: SaveSettingsRequest }
   | { type: 'testConnection'; provider: ProviderId }

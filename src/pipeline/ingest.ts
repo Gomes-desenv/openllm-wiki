@@ -20,6 +20,7 @@ import type {
   RunResult,
   RunStage,
   ScanFile,
+  ScanResult,
   SynthesisResult,
   TopHub,
 } from '../types';
@@ -29,6 +30,7 @@ import { isoDate, isoDateTime, truncateText } from '../util/text';
 import { cleanRelPath } from '../util/paths';
 import { friendlyMessage, isAbortError, LlmError } from '../llm/errors';
 import { scanFolder } from './scanner';
+import { validateReviewedSources } from './sourceReview';
 import { writeRawSnapshot } from './rawStore';
 import { readWikiGuidance, wikiGuidanceHash } from './guidance';
 import {
@@ -104,6 +106,8 @@ export interface IngestOptions {
   signal?: AbortSignal;
   onProgress?: (event: RunProgressEvent) => void;
   now?: Date;
+  /** Varredura filtrada após revisão e confirmação explícitas na interface. */
+  reviewedScan?: ScanResult;
 }
 
 interface PlannedBatchFile {
@@ -411,14 +415,19 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
     emitStage('scan', 5, `Varrendo a pasta ${folderName}...`, {
       log: { level: 'info', message: `Varredura iniciada em ${sourceRoot}` },
     });
-    const scan = await scanFolder(sourceRoot, {
-      maxFiles,
-      maxFileBytes,
-      maxTotalChars,
-      excludeGlobs,
-      wikiFolderName,
-      excludeAbsPath: kbPath,
-    });
+    const scan = options.reviewedScan
+      ? options.reviewedScan
+      : await scanFolder(sourceRoot, {
+          maxFiles,
+          maxFileBytes,
+          maxTotalChars,
+          excludeGlobs,
+          wikiFolderName,
+          excludeAbsPath: kbPath,
+        });
+    if (options.reviewedScan) {
+      validateReviewedSources(scan, sourceRoot);
+    }
     domain = scan.domain;
     filesScanned = scan.filesSeen;
     filesIncluded = scan.files.length;

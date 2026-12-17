@@ -2,7 +2,7 @@
   "name": "openllm-wiki",
   "displayName": "OpenLLM Wiki",
   "description": "Transforme qualquer pasta em uma wiki viva em Markdown, gerada por IA, com leitor integrado e grafo de conexões no estilo Obsidian. Construído pelo Cérebro Studio.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "cerebro-studio",
   "author": {
     "name": "Gomes"
@@ -346,7 +346,7 @@
     "test": "node test/run.mjs",
     "test:integration": "node integration/run.mjs",
     "test:types": "tsc -p test/tsconfig.test.json --noEmit",
-    "package": "node esbuild.js --production && vsce package --no-dependencies --no-rewrite-relative-links"
+    "package": "node esbuild.js --production && vsce package --no-dependencies"
   },
   "dependencies": {
     "d3-force": "^3.0.0",

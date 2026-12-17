@@ -106,6 +106,33 @@ async function waitForRun(predicate: (run: RunResultLite) => boolean, label: str
   );
 }
 
+async function generateWithSourceApproval(): Promise<void> {
+  const win = vscode.window as unknown as {
+    showQuickPick: (items: readonly unknown[], options?: unknown) => Promise<unknown>;
+    showWarningMessage: (message: string, ...items: unknown[]) => Promise<unknown>;
+  };
+  const originalPick = win.showQuickPick;
+  const originalWarning = win.showWarningMessage;
+  let previewed = 0;
+  let confirmed = 0;
+  win.showQuickPick = async (items) => { previewed += 1; return items; };
+  win.showWarningMessage = async (message, ...args) => {
+    if (message.includes('O provedor de IA configurado receberá o conteúdo')) {
+      confirmed += 1;
+      return 'Confirmar e enviar';
+    }
+    return originalWarning.call(vscode.window, message, ...args);
+  };
+  try {
+    await vscode.commands.executeCommand('openllm.generateWiki', vscode.Uri.file(workspace));
+  } finally {
+    win.showQuickPick = originalPick;
+    win.showWarningMessage = originalWarning;
+  }
+  assert.equal(previewed, 1, 'a seleção de fontes deve aparecer antes da ingestão');
+  assert.equal(confirmed, 1, 'a confirmação explícita deve ocorrer antes da ingestão');
+}
+
 export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)')
   .test('prepara servidor falso e configura provedor openai local', async () => {
     await getOpenLlmExtension().activate();
@@ -131,7 +158,7 @@ export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)
     onCleanup('pasta temporária da wiki gerada', () => removeDirSafe(workspace));
   }, 60_000)
   .test('VS-05/PT-26: comando openllm.generateWiki com Uri gera a estrutura completa', async () => {
-    await vscode.commands.executeCommand('openllm.generateWiki', vscode.Uri.file(workspace));
+    await generateWithSourceApproval();
     const run = await waitForRun((r) => r.ok === true || r.cancelled === true, 'state.json com lastRun.ok = true');
     state = readState();
     assert.equal(run.ok, true, `execução terminou com ok=${String(run.ok)} (cancelled=${String(run.cancelled)})`);
@@ -215,7 +242,7 @@ export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)
     assert.ok(firstRunAt, 'finishedAt da primeira execução ausente');
     const callsBefore = server.chatRequests.length;
     await sleep(1100); // garante finishedAt diferente (precisão de segundos/ms conforme implementação)
-    await vscode.commands.executeCommand('openllm.generateWiki', vscode.Uri.file(workspace));
+    await generateWithSourceApproval();
     const second = await waitForRun((r) => r.ok === true && r.finishedAt !== firstRunAt, 'segunda execução concluída');
     assert.equal(server.chatRequests.length, callsBefore, 'nenhuma nova chamada ao modelo era esperada na reexecução sem mudanças');
     assert.equal(second.reused, true, 'lastRun.reused deveria ser true');

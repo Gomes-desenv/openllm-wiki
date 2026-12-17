@@ -14,6 +14,7 @@ import type {
   InitPayload,
   KbInfo,
   LintReport,
+  SemanticReviewUiState,
   OutputLanguage,
   PageType,
   PanelTab,
@@ -110,6 +111,7 @@ interface UiState {
   collapsedGroups: Record<string, boolean>;
   ask: AskUiState;
   lint: LintReport | null;
+  semanticReview: SemanticReviewUiState | null;
   overlayResult: RunResult | null;
   models: ModelsUiState;
   testStatus: TestUiState;
@@ -777,6 +779,24 @@ export class OpenLlmApp {
       case 'lint-close':
         this.closeLint();
         break;
+      case 'semantic-review-start':
+        postToExtension({ type: 'semanticReview' });
+        break;
+      case 'semantic-review-cancel':
+        postToExtension({ type: 'cancelSemanticReview' });
+        break;
+      case 'open-semantic-report':
+        postToExtension({ type: 'openInEditor', path: '.openllm/semantic-review.md' });
+        break;
+      case 'semantic-review-close':
+        this.closeSemanticReview();
+        break;
+      case 'semantic-open-page': {
+        const pagePath = actionEl.dataset.pagePath || '';
+        this.closeSemanticReview(false);
+        if (pagePath) this.openPageByPath(pagePath, null, true);
+        break;
+      }
       case 'lint-open-report':
         postToExtension({ type: 'openInEditor', path: '.openllm/lint.md' });
         break;
@@ -1100,6 +1120,10 @@ export class OpenLlmApp {
       case 'lint':
         this.handleLint(message.report);
         break;
+      case 'semanticReview':
+        this.state.semanticReview = message.state;
+        this.renderLintOverlay();
+        break;
       case 'ask':
         this.handleAskPayload(message.payload);
         break;
@@ -1161,6 +1185,7 @@ export class OpenLlmApp {
       collapsedGroups: { ...(persisted.collapsedGroups || {}) },
       ask: emptyAskUi(),
       lint: null,
+      semanticReview: null,
       overlayResult: null,
       models: { provider: null, loading: false, list: [], error: null },
       testStatus: { state: 'idle', message: '' },
@@ -2843,6 +2868,10 @@ export class OpenLlmApp {
   }
 
   private closeLint(restoreFocus = true): void {
+    if (this.state.semanticReview) {
+      this.closeSemanticReview(restoreFocus);
+      return;
+    }
     if (!this.state.lint) {
       this.lintOverlayEl.innerHTML = '';
       return;
@@ -2855,7 +2884,21 @@ export class OpenLlmApp {
     this.lintReturnFocus = null;
   }
 
+  private closeSemanticReview(restoreFocus = true): void {
+    this.state.semanticReview = null;
+    this.renderLintOverlay();
+    if (restoreFocus) this.lintOverlayEl.querySelector<HTMLElement>('[data-action="semantic-review-start"]')?.focus();
+  }
+
   private renderLintOverlay(): void {
+    const semantic = this.state.semanticReview;
+    if (semantic) {
+      const report = semantic.report;
+      const findings = report?.findings.map((f) => `<article class="lint-section"><h3>${esc(f.title)}</h3><p>${esc(f.rationale)}</p><p>${esc(f.suggestedCheck)}</p><div class="chip-row">${f.pagePaths.map((p) => `<button class="lint-link" type="button" data-action="semantic-open-page" data-page-path="${esc(p)}">${esc(p)}</button>`).join('')}</div><p class="muted">Fontes: ${f.sourcePaths.map((p) => `<code>${esc(p)}</code>`).join(', ')}</p></article>`).join('') ?? '';
+      const body = semantic.status === 'running' ? '<p role="status">Analisando páginas e referências…</p><button class="btn btn-ghost" data-action="semantic-review-cancel">Cancelar</button>' : semantic.status === 'error' ? `<p role="alert">${esc(semantic.error)}</p>` : semantic.status === 'cancelled' ? '<p>Revisão cancelada.</p>' : `<p>São candidatos heurísticos, não uma validação factual. Páginas revisadas: ${report?.reviewedPages.length ?? 0}; omitidas: ${report?.omittedPages ?? 0}.</p>${findings || '<p>Nenhum candidato retornado. Isso não prova ausência de problemas.</p>'}<button class="btn btn-ghost" data-action="open-semantic-report">Abrir relatório</button>`;
+      this.lintOverlayEl.innerHTML = `<div class="overlay-backdrop lint-backdrop" data-action="lint-backdrop"><section class="modal-card lint-card" role="dialog" aria-modal="true" aria-labelledby="semantic-title" tabindex="-1"><header class="modal-head"><h2 id="semantic-title">Revisão semântica opcional</h2><button class="icon-btn" data-action="semantic-review-close" aria-label="Fechar">×</button></header><div class="modal-body lint-body">${body}</div><footer class="modal-foot"><button class="btn btn-primary" data-action="semantic-review-close">Fechar</button></footer></section></div>`;
+      return;
+    }
     const report = this.state.lint;
     if (!report) {
       this.lintOverlayEl.innerHTML = '';
@@ -2913,6 +2956,7 @@ export class OpenLlmApp {
             }
           </div>
           <footer class="modal-foot">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="semantic-review-start">Revisão semântica opcional com IA</button>
             <button type="button" class="btn btn-ghost btn-sm" data-action="lint-open-report">${icon('file', 14)}<span>Abrir relatório (.openllm/lint.md)</span></button>
             <button type="button" class="btn btn-primary btn-sm" data-action="lint-close">${icon('check', 14)}<span>Fechar</span></button>
           </footer>

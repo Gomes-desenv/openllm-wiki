@@ -2,10 +2,13 @@
 
 Todas as mudanças notáveis do OpenLLM Wiki são registradas neste arquivo. O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
-## [Unreleased]
+## [0.2.0] — 2026-12-17
 
 ### Alterado
 
+- Revisão explícita de fontes antes do envio ao provedor, com seleção e confirmação.
+- Revisão semântica opcional, separada do lint determinístico, com referências a páginas/fontes e aviso de que não valida fatos.
+- Links relativos do README são reescritos pelo `vsce` para HTTPS do repositório.
 - Marca atualizada para OpenLLM Wiki, autoria de Gomes e crédito de construção ao Cérebro Studio.
 
 ## [0.1.0] — 2026-12-17
