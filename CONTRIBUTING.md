@@ -1,4 +1,4 @@
-# Contribuindo com o Axon Wiki
+# Contribuindo com o OpenLLM Wiki
 
 Obrigado pelo interesse! O projeto é uma extensão de código aberto (MIT) para VS Code que transforma uma pasta em uma wiki viva em Markdown com leitura integrada e grafo de conexões. Contribuições de código, documentação, testes, tradução e relatos de bugs são bem-vindos.
 
@@ -13,8 +13,8 @@ Obrigado pelo interesse! O projeto é uma extensão de código aberto (MIT) para
 Requisitos: Node.js 20 ou superior (recomendado 24 LTS ou mais novo), npm e VS Code 1.95+.
 
 ```bash
-git clone https://github.com/Gomes-desenv/axon-wiki.git
-cd axon-wiki
+git clone https://github.com/Gomes-desenv/openllm-wiki.git
+cd openllm-wiki
 npm install
 npm run build
 ```
@@ -22,7 +22,7 @@ npm run build
 Abra a pasta no VS Code e pressione `F5` para iniciar o Extension Development Host. Para empacotar localmente:
 
 ```bash
-npm run package   # gera axon-wiki-0.1.0.vsix com build de produção
+npm run package   # gera openllm-wiki-0.1.0.vsix com build de produção
 ```
 
 No Windows, se o PowerShell bloquear `npm.ps1`, use `npm.cmd` / `npx.cmd`.
@@ -68,4 +68,4 @@ npm run package
 - `test/` e `integration/`: testes unitários e de integração; `scripts/preview/`: harness visual.
 - `docs/`: estudo do padrão LLM Wiki, arquitetura, plano de QA e runbook de testes.
 
-Obrigado por ajudar a deixar o Axon Wiki melhor!
+Obrigado por ajudar a deixar o OpenLLM Wiki melhor!

@@ -32,9 +32,11 @@ import {
   yamlQuote,
 } from '../util/text';
 import { toTag } from '../util/tokens';
+import { sha256Hex } from '../util/hash';
 import { loadPages, parseFrontmatter } from './graph';
 import { sanitizeWikilinks } from './normalize';
 import { DOMAIN_PROFILES } from './prompts';
+import { markGeneratedGuidance } from './guidance';
 
 /* -------------------------------------------------------------------------- */
 /*                                  Rótulos                                   */
@@ -130,7 +132,7 @@ export const WRITER_LABELS: Record<OutputLanguage, WriterLabels> = {
     logConnections: 'Conexões',
     logLinks: 'Links',
     queriesGroupEmpty: 'Nenhuma pergunta arquivada ainda.',
-    indexGeneratedBy: 'Índice gerado automaticamente pelo Axon Wiki',
+    indexGeneratedBy: 'Índice gerado automaticamente pelo OpenLLM Wiki',
   },
   en: {
     overviewTitle: 'Overview',
@@ -175,7 +177,7 @@ export const WRITER_LABELS: Record<OutputLanguage, WriterLabels> = {
     logConnections: 'Connections',
     logLinks: 'Links',
     queriesGroupEmpty: 'No archived question yet.',
-    indexGeneratedBy: 'Index generated automatically by Axon Wiki',
+    indexGeneratedBy: 'Index generated automatically by OpenLLM Wiki',
   },
   es: {
     overviewTitle: 'Visión general',
@@ -220,7 +222,7 @@ export const WRITER_LABELS: Record<OutputLanguage, WriterLabels> = {
     logConnections: 'Conexiones',
     logLinks: 'Enlaces',
     queriesGroupEmpty: 'Todavía no hay preguntas archivadas.',
-    indexGeneratedBy: 'Índice generado automáticamente por Axon Wiki',
+    indexGeneratedBy: 'Índice generado automáticamente por OpenLLM Wiki',
   },
 };
 
@@ -877,6 +879,19 @@ async function readExisting(fileAbs: string): Promise<string | null> {
   }
 }
 
+const GENERATED_PAGE_MARKER = /^# openllm-wiki-generated-sha256: ([a-f0-9]{64})\r?$/m;
+const GENERATED_PAGE_MARKER_LINE = /^# openllm-wiki-generated-sha256: [a-f0-9]{64}\r?\n/m;
+
+function markGeneratedPage(content: string): string {
+  const hash = sha256Hex(content);
+  return content.replace(/^(---\r?\ntype: [^\r\n]+\r?\n)/, (header) => `${header}# openllm-wiki-generated-sha256: ${hash}\n`);
+}
+
+function isUnmodifiedGeneratedPage(content: string): boolean {
+  const match = GENERATED_PAGE_MARKER.exec(content);
+  return Boolean(match && sha256Hex(content.replace(GENERATED_PAGE_MARKER_LINE, '')) === match[1]);
+}
+
 async function existingCreated(kbAbs: string, relPath: string, fallback: string): Promise<string> {
   const existing = await readExisting(path.join(kbAbs, relPath));
   if (!existing) {
@@ -1226,7 +1241,7 @@ Esta wiki segue o padrão **LLM Wiki**: as fontes brutas ficam guardadas separad
 
 ## Operações
 
-- **Ingerir** (*Gerar Wiki da Pasta*): varre a pasta, guarda os retratos em \`raw/\`, analisa os arquivos em lotes com o modelo, mescla as análises de forma determinística, gera a síntese geral e reescreve as páginas. Lotes e síntese ficam em cache por hash SHA-256: conteúdo inalterado não gasta tokens.
+- **Ingerir** (*Gerar Wiki da Pasta*): varre a pasta, guarda os retratos em \`raw/\`, analisa os arquivos em lotes com o modelo, mescla as análises de forma determinística, gera a síntese geral e atualiza as páginas. \`schema.md\` e \`purpose.md\` orientam os prompts, com limite de ${12 * 1024} bytes cada. Exceto \`log.md\` (append-only), páginas geradas têm um marcador de integridade: páginas editadas ou sem marcador são preservadas, e apenas páginas inalteradas podem ser atualizadas ou removidas quando obsoletas. Lotes e síntese ficam em cache por hash SHA-256, incluindo as orientações da wiki.
 - **Consultar** (*Perguntar à Wiki*): busca as páginas mais relevantes por palavras-chave e grau de conexão, responde citando \`[[Títulos]]\` e pode arquivar a resposta em \`wiki/queries/\`.
 - **Revisar** (*Verificar Saúde / Lint*): procura páginas órfãs, links quebrados, páginas sem fontes e lista contradições registradas e perguntas sugeridas.
 
@@ -1250,7 +1265,7 @@ function purposeTemplate(params: { kbName: string; sourceRoot: string; domain: D
   return [
     `# Propósito da Wiki — ${params.kbName}`,
     '',
-    `- **Pasta analisada:** \`${params.sourceRoot}\``,
+    `- **Pasta analisada:** \`${path.basename(params.sourceRoot)}\` (o caminho completo fica apenas no estado local)`,
     `- **Domínio detectado:** \`${params.domain}\` (${profile.label})`,
     `- **Fontes incluídas nesta análise:** ${params.fileCount}`,
     '',
@@ -1540,7 +1555,7 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
   // ---- grava páginas geradas ----
   for (const page of allWrites) {
     const created = await existingCreated(kbAbs, page.relPath, date);
-    const content = composePageFile({
+    const composed = composePageFile({
       type: page.type,
       title: page.title,
       slug: page.slug,
@@ -1551,10 +1566,16 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
       updated: date,
       body: page.body,
     });
+    const content = page.type === 'log' ? composed : markGeneratedPage(composed);
     const fileAbs = path.join(kbAbs, page.relPath);
     const previous = await readExisting(fileAbs);
     if (previous === content) {
       pagesUnchanged.push(page.relPath);
+      continue;
+    }
+    if (previous !== null && !isUnmodifiedGeneratedPage(previous) && page.type !== 'log') {
+      pagesUnchanged.push(page.relPath);
+      warnings.push(`Página editada ou sem marcador preservada: ${page.relPath}.`);
       continue;
     }
     await fs.mkdir(path.dirname(fileAbs), { recursive: true });
@@ -1579,9 +1600,15 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
     for (const rel of found) {
       const wikiRel = `${dirRel}/${rel}`;
       if (!expected.has(wikiRel)) {
-        await fs.rm(path.join(dirAbs, rel), { force: true });
+        const fileAbs = path.join(dirAbs, rel);
+        const content = await readExisting(fileAbs);
+        if (content === null || !isUnmodifiedGeneratedPage(content)) {
+          warnings.push(`Página obsoleta editada ou sem marcador preservada: ${wikiRel}.`);
+          continue;
+        }
+        await fs.rm(fileAbs, { force: true });
         removed.push(wikiRel);
-        await pruneEmptyDirs(path.dirname(path.join(dirAbs, rel)), dirAbs);
+        await pruneEmptyDirs(path.dirname(fileAbs), dirAbs);
       }
     }
   }
@@ -1589,7 +1616,7 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
   // ---- schema.md e purpose.md (criados na primeira vez; preservados depois) ----
   const schemaAbs = path.join(kbAbs, 'schema.md');
   if (!(await readExisting(schemaAbs))) {
-    await fs.writeFile(schemaAbs, SCHEMA_TEMPLATE(path.basename(kbAbs), labels), 'utf8');
+    await fs.writeFile(schemaAbs, markGeneratedGuidance(SCHEMA_TEMPLATE(path.basename(kbAbs), labels)), 'utf8');
     pagesWritten.push('schema.md');
   }
   const purposeAbs = path.join(kbAbs, 'purpose.md');
@@ -1601,7 +1628,7 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
       fileCount: plan.sources.length,
       synthesis,
     });
-    await fs.writeFile(purposeAbs, purpose, 'utf8');
+    await fs.writeFile(purposeAbs, markGeneratedGuidance(purpose), 'utf8');
     pagesWritten.push('purpose.md');
   }
 
@@ -1763,7 +1790,12 @@ export async function regenerateIndex(kbPath: string, now: Date | string = new D
 
 async function readStateJson(kbAbs: string): Promise<Record<string, unknown> | null> {
   try {
-    const text = await fs.readFile(path.join(kbAbs, '.axon', 'state.json'), 'utf8');
+    let text: string;
+    try {
+      text = await fs.readFile(path.join(kbAbs, '.openllm', 'state.json'), 'utf8');
+    } catch {
+      text = await fs.readFile(path.join(kbAbs, '.axon', 'state.json'), 'utf8');
+    }
     const data = JSON.parse(text) as unknown;
     return data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
   } catch {

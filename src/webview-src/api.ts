@@ -18,7 +18,7 @@ declare function acquireVsCodeApi(): VsCodeApi;
 declare global {
   interface Window {
     acquireVsCodeApi?: () => VsCodeApi;
-    __axonPreviewMessages?: WebviewToExt[];
+    __openllmPreviewMessages?: WebviewToExt[];
   }
 }
 
@@ -29,17 +29,17 @@ function createFallbackApi(): VsCodeApi {
   return {
     postMessage(message: unknown): void {
       if (typeof window !== 'undefined') {
-        if (!Array.isArray(window.__axonPreviewMessages)) {
-          window.__axonPreviewMessages = [];
+        if (!Array.isArray(window.__openllmPreviewMessages)) {
+          window.__openllmPreviewMessages = [];
         }
-        window.__axonPreviewMessages.push(message as WebviewToExt);
+        window.__openllmPreviewMessages.push(message as WebviewToExt);
         try {
-          window.dispatchEvent(new CustomEvent('axon:post-message', { detail: message }));
+          window.dispatchEvent(new CustomEvent('openllm:post-message', { detail: message }));
         } catch {
           // Apenas conveniência para o harness de pré-visualização.
         }
       } else {
-        console.log('[Axon preview] postMessage:', message);
+        console.log('[OpenLLM preview] postMessage:', message);
       }
     },
     getState(): unknown {

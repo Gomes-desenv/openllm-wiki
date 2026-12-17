@@ -1,6 +1,6 @@
-# Plano de QA — Axon Wiki (v0.1.0)
+# Plano de QA — OpenLLM Wiki (v0.1.0)
 
-> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+> **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
 **Dona do documento:** QA Extensão VS Code
 **Última atualização:** 2026-12-17 (Fase 1 concluída; Fase 2 executada contra `src/`)
@@ -91,7 +91,7 @@ integration/
 ```
 
 **Casos de borda gerados em tempo de execução (`fs-cases.ts`), nunca versionados crus:**
-binário com byte NUL, binário com extensão textual, texto com extensão desconhecida, arquivo vazio, só espaços, arquivo maior que `maxFileBytes`, arquivo com 1 byte a menos que o limite, lockfiles, minificados, pastas excluídas, `axon-wiki` dentro da pasta, `excludeGlobs`, nome com acento/emoji/espaço/`#`/`%`/`&`, nome com 200+ caracteres, dois `index.md` em pastas diferentes, dois arquivos que diferem só por caixa, BOM + CRLF, UTF-16 (deve ser rejeitado ou tratado), symlink/junction para pasta externa e para dentro da própria pasta, anel de symlink, caminho com `..` literal, arquivo somente leitura, profundidade de 30 níveis, 1.000 arquivos para testar `maxFiles`.
+binário com byte NUL, binário com extensão textual, texto com extensão desconhecida, arquivo vazio, só espaços, arquivo maior que `maxFileBytes`, arquivo com 1 byte a menos que o limite, lockfiles, minificados, pastas excluídas, `openllm-wiki` dentro da pasta, `excludeGlobs`, nome com acento/emoji/espaço/`#`/`%`/`&`, nome com 200+ caracteres, dois `index.md` em pastas diferentes, dois arquivos que diferem só por caixa, BOM + CRLF, UTF-16 (deve ser rejeitado ou tratado), symlink/junction para pasta externa e para dentro da própria pasta, anel de symlink, caminho com `..` literal, arquivo somente leitura, profundidade de 30 níveis, 1.000 arquivos para testar `maxFiles`.
 
 Toda pasta de trabalho é copiada de `sample-folder/` para um diretório temporário antes de qualquer ingestão; a fixture versionada permanece intacta.
 
@@ -107,7 +107,7 @@ Legenda: **Nível** U = unitário, C = contrato com stub de `vscode`, I = integr
 |---|---|---|---|---|
 | SC-01 | Pasta `sample-folder` copiada | Inclui README, código, docs, config, dados e Dockerfile; `filesSeen` = total real | U | P0 |
 | SC-02 | Pastas sempre ignoradas (`.git`, `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.cache`, `.vscode`, `.idea`, `.agents`, `.claude`, `.openbot`, `vendor`, `target`, `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `env`, `.vscode-test`) | Nenhum arquivo delas em `files`; não aparecem nem em `skipped` | U | P0 |
-| SC-03 | Wiki dentro da pasta (`axon-wiki/` com páginas e `.axon/`) | Ignorada por caminho absoluto e por nome; nunca realimenta a varredura | U | P0 |
+| SC-03 | Wiki dentro da pasta (`openllm-wiki/` com páginas e `.openllm/`) | Ignorada por caminho absoluto e por nome; nunca realimenta a varredura | U | P0 |
 | SC-04 | `wikiFolderName` customizado (`minha-base`) | A pasta é ignorada pelo nome configurado | U | P1 |
 | SC-05 | `excludeGlobs: ["**/*.snap", "docs/legacy/**", "*.tmp"]` | Arquivos correspondentes fora de `files`; motivo `excluded` quando registrados | U | P1 |
 | SC-06 | Lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`) | Todos em `skipped` com `lockfile` | U | P0 |
@@ -326,7 +326,7 @@ Legenda: **Nível** U = unitário, C = contrato com stub de `vscode`, I = integr
 | LT-06 | Contradições no estado | Em `contradictions` do relatório | U | P1 |
 | LT-07 | `suggestedQuestions` no estado | Repassadas; fallback com as 3 perguntas determinísticas quando ausente | U | P1 |
 | LT-08 | `ok` | `true` somente sem órfãos, sem links quebrados e sem páginas sem fontes (contradições não afetam `ok`) | U | P0 |
-| LT-09 | `.axon/lint.md` | Gerado com data, resumo e seções; `reportPath` aponta para ele | U | P1 |
+| LT-09 | `.openllm/lint.md` | Gerado com data, resumo e seções; `reportPath` aponta para ele | U | P1 |
 | LT-10 | Log após lint | Anexa `## [AAAA-MM-DD] lint | Verificação de saúde`; cálculo não depende do log | U | P1 |
 | LT-11 | Lint não chama IA nem altera páginas | Zero chamadas ao provedor; `wiki/**` inalterado exceto `log.md` | U | P0 |
 | LT-12 | Wiki sem páginas geradas (só manuais) | Relatório válido, sem exceção | U | P2 |
@@ -411,7 +411,7 @@ Legenda: **Nível** U = unitário, C = contrato com stub de `vscode`, I = integr
 | ING-10 | Cancelamento na metade | Nada do que existia é alterado; retomada completa | U | P0 |
 | ING-11 | Todos os arquivos do fixture de borda | Manifesto e `skipped` coerentes com as regras de A | U | P1 |
 | ING-12 | Execução em pasta dentro de caminho com acento/espaço | Funciona | U | P1 |
-| ING-13 | Nenhum segredo em arquivos gerados | Nenhuma chave aparece em `axon-wiki/**` nem em `.axon/**` | U | P0 |
+| ING-13 | Nenhum segredo em arquivos gerados | Nenhuma chave aparece em `openllm-wiki/**` nem em `.openllm/**` | U | P0 |
 | ING-14 | Páginas geradas com `[[links]]` quebrados pelo modelo | Sanitização remove o link inválido na síntese; lint final sem links quebrados (ou lista coerente) | U | P0 |
 
 ### Q. Protocolo do painel, comandos e árvore (contrato com `vscode` simulado)
@@ -421,7 +421,7 @@ Legenda: **Nível** U = unitário, C = contrato com stub de `vscode`, I = integr
 | PT-01 | Cada `WebviewToExt` do contrato | Tem tratamento no `switch`; mensagem desconhecida gera `notice` de erro sem derrubar o painel | C | P0 |
 | PT-02 | `ready` | Recebe `init` com `kb`, `pages`, `graph`, `run`, `result`, `settings`, `initialTab`, `initialPage`, `initialAsk`, `extensionVersion` | C | P0 |
 | PT-03 | `openPage { path }` | Responde `page` com metadados, corpo, backlinks e outbound; caminho inexistente → `notice` | C | P0 |
-| PT-04 | `openInEditor { path }` | Aceita `wiki/**`, `schema.md`, `purpose.md`; rejeita `../`, absoluto, `raw/**`, `.axon/**` | C | P0 |
+| PT-04 | `openInEditor { path }` | Aceita `wiki/**`, `schema.md`, `purpose.md`; rejeita `../`, absoluto, `raw/**`, `.openllm/**` | C | P0 |
 | PT-05 | `openExternal { url }` | Só `http:`/`https:`; `file:`, `command:`, `javascript:`, `vscode:` rejeitados | C | P0 |
 | PT-06 | `saveSettings` | Campos alterados persistidos; `apiKeys` só no SecretStorage e nunca devolvidas; `settings` atualizado devolve `secretStatus` correto | C | P0 |
 | PT-07 | `saveSettings` com chave vazia | Não sobrescreve chave salva | C | P0 |
@@ -433,26 +433,26 @@ Legenda: **Nível** U = unitário, C = contrato com stub de `vscode`, I = integr
 | PT-13 | `cancelRun` | Aciona `abort()`; estado vira `cancelled` | C | P0 |
 | PT-14 | `lint` | Responde `lint` com `LintReport` e atualiza árvore | C | P1 |
 | PT-15 | `ask` | Responde `ask` loading e depois done/error; `saveAnswer` responde com `savedPath` | C | P1 |
-| PT-16 | `generateWiki` | Executa `axon.generateWiki` | C | P1 |
-| PT-17 | `openSettings { query: 'axon' }` | Abre configurações filtradas | C | P2 |
+| PT-16 | `generateWiki` | Executa `openllm.generateWiki` | C | P1 |
+| PT-17 | `openSettings { query: 'openllm' }` | Abre configurações filtradas | C | P2 |
 | PT-18 | `refresh` | Recalcula grafo e envia `wikiUpdated` | C | P1 |
 | PT-19 | `openTab` | Envia `tab` com a aba pedida | C | P2 |
-| PT-20 | Watcher `wiki/**/*.md` e `.axon/state.json` | Debounce ~350 ms; recalcula, persiste `graph.json`, envia `wikiUpdated`, atualiza árvore; página aberta alterada reenvia `page` | C | P0 |
+| PT-20 | Watcher `wiki/**/*.md` e `.openllm/state.json` | Debounce ~350 ms; recalcula, persiste `graph.json`, envia `wikiUpdated`, atualiza árvore; página aberta alterada reenvia `page` | C | P0 |
 | PT-21 | Troca de wiki | Watcher antigo descartado, novo criado | C | P1 |
 | PT-22 | CSP e HTML do painel | `default-src 'none'`, `style-src ${cspSource}`, `script-src 'nonce-...'`, nonce único por carregamento, `localResourceRoots` só `media`, `enableScripts: true`, `retainContextWhenHidden: true`, `lang="pt-BR"`, scripts `media/webview.js` e `media/webview.css` | C | P0 |
 | PT-23 | `settings` e `init` | Nunca contêm chave, apenas booleanos de `secretStatus` | C | P0 |
-| PT-24 | Comandos registrados | `axon.generateWiki`, `axon.openPanel`, `axon.openGraph`, `axon.ask`, `axon.lint`, `axon.configure`, `axon.refresh`, `axon.openPage` | C + I | P0 |
-| PT-25 | `axon.generateWiki` sem argumento | Abre `showOpenDialog` | C | P1 |
-| PT-26 | `axon.generateWiki` com pasta | Cria/reutiliza `<pasta>/<wikiFolderName>`, abre painel, executa, ao final abre grafo e cartão de resultado | I | P0 |
+| PT-24 | Comandos registrados | `openllm.generateWiki`, `openllm.openPanel`, `openllm.openGraph`, `openllm.ask`, `openllm.lint`, `openllm.configure`, `openllm.refresh`, `openllm.openPage` | C + I | P0 |
+| PT-25 | `openllm.generateWiki` sem argumento | Abre `showOpenDialog` | C | P1 |
+| PT-26 | `openllm.generateWiki` com pasta | Cria/reutiliza `<pasta>/<wikiFolderName>`, abre painel, executa, ao final abre grafo e cartão de resultado | I | P0 |
 | PT-27 | Falha por `no-model`/`auth` | Erro amigável com botão "Configurar Modelo de IA" | C | P1 |
-| PT-28 | `axon.openPanel` sem wiki no workspace | Pede pasta que contenha `axon-wiki/.axon/state.json` | C | P1 |
-| PT-29 | `axon.lint` sem wiki | Mensagem amigável, sem exceção | C | P1 |
-| PT-30 | Localização da wiki atual | Prioridade `workspaceState` (se existir) → varredura das pastas do workspace → `null`; `axon.hasWiki` atualizado | C | P0 |
+| PT-28 | `openllm.openPanel` sem wiki no workspace | Pede pasta que contenha `openllm-wiki/.openllm/state.json` | C | P1 |
+| PT-29 | `openllm.lint` sem wiki | Mensagem amigável, sem exceção | C | P1 |
+| PT-30 | Localização da wiki atual | Prioridade `workspaceState` (se existir) → varredura das pastas do workspace → `null`; `openllm.hasWiki` atualizado | C | P0 |
 | PT-31 | Execução de comando com erro interno | Painel não cai; `notice` de erro; sem stack trace no webview | C | P1 |
 | TR-01 | Árvore sem wiki | Retorna vazio (viewsWelcome cobre) | C | P1 |
 | TR-02 | Árvore com wiki | Raiz com nome e descrição da pasta; grupos Visão geral, Fontes (N), Entidades (N), Conceitos (N), Sínteses (N), Perguntas (N), Índice e Log com contagens corretas | C | P0 |
 | TR-03 | Filhos | Título, `ThemeIcon` por tipo, descrição = resumo curto (≤ ~80 caracteres), `contextValue`, tooltip com caminho/resumo | C | P1 |
-| TR-04 | Clique em item | Executa `axon.openPage` | C | P1 |
+| TR-04 | Clique em item | Executa `openllm.openPage` | C | P1 |
 | TR-05 | Atualização | Após gerar, salvar consulta, lint, refresh e watcher a árvore dispara evento de mudança | C + I | P1 |
 | TR-06 | Resumo com 200 caracteres | Cortado em ~80 sem quebrar palavra/caractere | C | P2 |
 | TR-07 | Grupo vazio | Comportamento definido (oculto ou com 0) | C | P2 |
@@ -461,22 +461,22 @@ Legenda: **Nível** U = unitário, C = contrato com stub de `vscode`, I = integr
 
 | ID | Caso | Esperado | Nível | Pri |
 |---|---|---|---|---|
-| VS-01 | Ativação por comando | `axon.configure` ativa a extensão mesmo com `activationEvents` só em `onView` (auto-ativação do VS Code ≥ 1.74) | I | P0 |
+| VS-01 | Ativação por comando | `openllm.configure` ativa a extensão mesmo com `activationEvents` só em `onView` (auto-ativação do VS Code ≥ 1.74) | I | P0 |
 | VS-02 | Extensão exporta `activate`/`deactivate` | `extension.isActive` vira `true`; `extension.exports` ou `activate()` retorna API se houver | I | P0 |
 | VS-03 | Comandos registrados | Todos os 8 IDs existem e são executáveis | I | P0 |
-| VS-04 | Contribuições no manifesto | View container `axon`, view `axon.explorer`, `viewsWelcome`, configurações `axon.*` presentes em `vscode.workspace.getConfiguration('axon')` | I | P0 |
-| VS-05 | Gerar wiki em pasta temporária (provedor OpenAI falso em 127.0.0.1) | Comando com `Uri` conclui; pasta `axon-wiki/` criada com `purpose.md`, `schema.md`, `raw/`, `wiki/`, `.axon/` | I | P0 |
+| VS-04 | Contribuições no manifesto | View container `openllm`, view `openllm.explorer`, `viewsWelcome`, configurações `openllm.*` presentes em `vscode.workspace.getConfiguration('openllm')` | I | P0 |
+| VS-05 | Gerar wiki em pasta temporária (provedor OpenAI falso em 127.0.0.1) | Comando com `Uri` conclui; pasta `openllm-wiki/` criada com `purpose.md`, `schema.md`, `raw/`, `wiki/`, `.openllm/` | I | P0 |
 | VS-06 | Segunda execução no mesmo workspace | Zero requisições ao servidor falso; `state.json` com `lastRun.reused = true` | I | P0 |
-| VS-07 | Painel aberto após gerar | Existe aba `Webview` com título "Axon Wiki" no grupo ativo | I | P0 |
-| VS-08 | `axon.lint` | `.axon/lint.md` gerado; log ganha entrada `lint` | I | P0 |
-| VS-09 | `axon.refresh` | Recalcula `graph.json` sem erro | I | P1 |
-| VS-10 | `axon.openGraph` / `axon.openPanel` | Reabre/reutiliza o painel sem duplicar abas | I | P1 |
-| VS-11 | Árvore lateral | View `axon.explorer` resolvida; comando `workbench.view.extension.axon` foca a view sem erro | I | P1 |
+| VS-07 | Painel aberto após gerar | Existe aba `Webview` com título "OpenLLM Wiki" no grupo ativo | I | P0 |
+| VS-08 | `openllm.lint` | `.openllm/lint.md` gerado; log ganha entrada `lint` | I | P0 |
+| VS-09 | `openllm.refresh` | Recalcula `graph.json` sem erro | I | P1 |
+| VS-10 | `openllm.openGraph` / `openllm.openPanel` | Reabre/reutiliza o painel sem duplicar abas | I | P1 |
+| VS-11 | Árvore lateral | View `openllm.explorer` resolvida; comando `workbench.view.extension.openllm` foca a view sem erro | I | P1 |
 | VS-12 | Log do Extension Host | Nenhum `[error]` originado da extensão durante a suíte | I | P0 |
 | VS-13 | Desativar extensão / fechar workspace | Watchers e executores descartados; sem erros após fechar | I | P1 |
-| VS-14 | Workspace sem wiki | `axon.hasWiki` = false; comandos `axon.ask`, `axon.lint` não aparecem na paleta/barra | I | P1 |
+| VS-14 | Workspace sem wiki | `openllm.hasWiki` = false; comandos `openllm.ask`, `openllm.lint` não aparecem na paleta/barra | I | P1 |
 | VS-15 | Pasta com acentos/espaços no caminho (temp) | Geração funciona no VS Code real | I | P1 |
-| VS-16 | Configuração com `axon.excludeGlobs` do usuário | Respeitada na geração real | I | P2 |
+| VS-16 | Configuração com `openllm.excludeGlobs` do usuário | Respeitada na geração real | I | P2 |
 
 ### S. E2E da interface webview (navegador real via harness de preview)
 
@@ -504,7 +504,7 @@ A interface é HTML+JS local (`media/webview.js`, `media/webview.css`). O E2E ro
 | E2E-18 | Ajustes: provedores | Trocar provedor mostra campos certos; `vscode-lm` lista modelos; senha é `type=password`; "Chave salva"/"Sem chave"; salvar limpa o campo | E2E | P0 |
 | E2E-19 | Ajustes: salvar | Envia `saveSettings` só com campos alterados e chaves não vazias; toast "Configurações salvas" | E2E | P1 |
 | E2E-20 | Testar conexão / buscar modelos | Envia `testConnection` e `listModels`; exibe `testResult` e `models` | E2E | P1 |
-| E2E-21 | "Abrir no VS Code" / "Abrir pasta" / `openSettings` | Mensagens corretas (`openInEditor`, `openKbFolder`, `openSettings { query: 'axon' }`) | E2E | P1 |
+| E2E-21 | "Abrir no VS Code" / "Abrir pasta" / `openSettings` | Mensagens corretas (`openInEditor`, `openKbFolder`, `openSettings { query: 'openllm' }`) | E2E | P1 |
 | E2E-22 | Markdown malicioso | `<script>`, `<img onerror>`, `javascript:` em link, HTML cru não executam; bloco de código preservado; tabela renderizada | E2E | P0 |
 | E2E-23 | Toasts | `role="status"` para info/sucesso, `role="alert"` para erro, fecham em 3–4 s, botão de fechar no erro | E2E | P1 |
 | E2E-24 | Mensagem desconhecida | Ignorada ou tratada sem quebrar a tela | E2E | P2 |
@@ -536,11 +536,11 @@ A interface é HTML+JS local (`media/webview.js`, `media/webview.css`). O E2E ro
 | PK-01 | `npm run build` | Gera `out/extension.js`, `media/webview.js`, `media/webview.css` | P | P0 |
 | PK-02 | `vsce package --no-dependencies` | `.vsix` gerado sem erro; inclui `out/`, `media/`, `package.json`, `LICENSE`, `CHANGELOG.md`, `README.md` | P | P0 |
 | PK-03 | Conteúdo do `.vsix` | Sem `src/`, `test/`, `integration/`, `docs/`, `scripts/`, `node_modules/`, `out-test/`, `*.map` | P | P0 |
-| PK-04 | Instalação limpa (`code --install-extension axon-wiki-0.1.0.vsix --extensions-dir <temp>`) | Instala sem erro | P | P0 |
-| PK-05 | Extensão instalada | Aparece em `--list-extensions --show-versions` como `cerebro-studio.axon-wiki@0.1.0` | P | P0 |
+| PK-04 | Instalação limpa (`code --install-extension openllm-wiki-0.1.0.vsix --extensions-dir <temp>`) | Instala sem erro | P | P0 |
+| PK-05 | Extensão instalada | Aparece em `--list-extensions --show-versions` como `cerebro-studio.openllm-wiki@0.1.0` | P | P0 |
 | PK-06 | Ativação real do VSIX instalado (janela com perfil temporário) | Ativa, comandos funcionam, logo/ícone da activity bar aparece | P | P0 |
 | PK-07 | Desinstalação | Remove sem deixar arquivos em `--extensions-dir` | P | P1 |
-| PK-08 | Ícone e README | `media/icon.png`, `README.md` e `media/axon-activity.svg` existem (ver L-15) | P | P0 |
+| PK-08 | Ícone e README | `media/icon.png`, `README.md` e `media/openllm-activity.svg` existem (ver L-15) | P | P0 |
 | PK-09 | `.vsix` não contém segredos nem `.env` | Verificado por lista de arquivos | P | P0 |
 
 ### V. Desempenho (medição local, Windows 11, SSD)
@@ -572,7 +572,7 @@ Metas são iniciais e viram números de referência após a primeira medição r
 **Template de bug (obrigatório em todo relato):**
 
 ```
-ID: AXON-QA-<n>            Severidade: S1..S4      Caso da matriz: <ID>
+ID: OPENLLM-QA-<n>            Severidade: S1..S4      Caso da matriz: <ID>
 Título: <uma frase>
 Ambiente: Windows 11, VS Code <versão>, extensão <versão>, provedor <falso|nome>
 Pré-condição: <fixture, configurações>
@@ -625,7 +625,7 @@ Cada item abaixo é uma decisão que precisa de dono. Onde proponho comportament
 | L-12 | Mapeamento de HTTP 400/404/422 e de resposta 200 sem campo esperado entre `config`, `bad-response`, `network` | ARQUITETURA §8 | PV-15/PV-21 ambíguos | 401/403→`auth`, 429→`rate-limit`, 404→`config` (modelo/URL), demais 4xx→`bad-response`, 5xx/rede→`network`, JSON inválido→`bad-response` |
 | L-13 | Datas vêm do relógio real (`new Date()`); sem injeção de relógio não há snapshot determinístico de `log.md`, `index.md`, frontmatter e nomes de arquivo de cache | ARQUITETURA §3.4/§6 | testes precisam congelar data | Aceitar `now?: () => Date` nas opções de `ingestWiki`, `runLint`, `salvarConsulta` e writer |
 | L-14 | `vscode-lm` não faz orçamento de tokens; digest de 60k caracteres pode exceder modelos pequenos | ARQUITETURA §5/§8 | LM-10 sem comportamento | Truncar digest com base em `maxInputTokens` ou documentar limite |
-| L-15 | `package.json` referencia `README.md`, `media/icon.png` e `media/axon-activity.svg` que ainda não existem; `SECURITY.md` e `.github/workflows` citados na arquitetura também faltam | `package.json`, ARQUITETURA §11/§12 | `vsce package` e ícone da activity bar falham | Criar antes do empacotamento |
+| L-15 | `package.json` referencia `README.md`, `media/icon.png` e `media/openllm-activity.svg` que ainda não existem; `SECURITY.md` e `.github/workflows` citados na arquitetura também faltam | `package.json`, ARQUITETURA §11/§12 | `vsce package` e ícone da activity bar falham | Criar antes do empacotamento |
 | L-16 | `npm run typecheck` cobre só `src/**`; testes ficam fora da checagem de tipos | `tsconfig.json` | erros de tipo em testes só aparecem no build | Adicionar script `typecheck:test` com `tsc -p test/tsconfig.test.json` |
 | L-17 | `package.json` tem `"test"` como stub que falha de propósito | `package.json` scripts | `npm test` quebra | Trocar por `node test/run.mjs` (e `test:integration` → `node integration/run.mjs`) após aprovação |
 | L-18 | `purpose.md`/`schema.md`: "preserva edições" mas não diz o que ocorre se o arquivo existir vazio ou corrompido | ARQUITETURA §2.2/§3.4 | WR-09/WR-10 | Arquivo existente (mesmo vazio) é preservado; só ausente é criado |
@@ -633,11 +633,11 @@ Cada item abaixo é uma decisão que precisa de dono. Onde proponho comportament
 | L-20 | Página de fonte para arquivos com mesmo caminho após normalização Unicode (NFC/NFD) ou só por caixa | ARQUITETURA §2/§3.4 | colisão em `raw/sources` e títulos | Normalizar para NFC; em Windows tratar colisão por caixa como fundida ou sufixada |
 | L-21 | `calc` de `RunResult.orphans` não diz se segue a mesma regra do lint (exclui overview/index/log) | `types.ts` §RunResult | IN-18 ambíguo | Mesma regra do lint |
 | L-22 | Lint §7.2 traz um "`query`?" e uma pergunta sobre a ordem cálculo/gravação do log | ARQUITETURA §7 | LT-01/LT-10 | `query` é página de conteúdo e pode ser órfã; ordem: calcula com o log atual, grava relatório, anexa entrada |
-| L-23 | `package.json` `activationEvents` só tem `onView:axon.explorer`; comandos dependem da auto-ativação (VS Code ≥ 1.74, OK para engines ^1.95) | `package.json` | VS-01 precisa confirmar na prática | Manter e validar em 1.149 e 1.95 |
+| L-23 | `package.json` `activationEvents` só tem `onView:openllm.explorer`; comandos dependem da auto-ativação (VS Code ≥ 1.74, OK para engines ^1.95) | `package.json` | VS-01 precisa confirmar na prática | Manter e validar em 1.149 e 1.95 |
 | L-24 | `integration/run.mjs` depende de o VS Code não estar em atualização pendente (mutex `vscode-updating`); nesta máquina há um instalador parado desde 08:27 | ambiente | integração não sobe enquanto não concluir a atualização | Reiniciar o VS Code para concluir a atualização antes da Fase 2 |
 | L-25 | Sem `mocha`/`@vscode/test-electron`, a integração usa runner próprio; quem depende de reporter padrão pode sentir falta | ambiente | manutenção do harness | Aceitável sem instalar nada; propor `@vscode/test-cli` como opcional futuro |
 | L-26 | `GetPageContent`/`openInEditor` precisam validar travessia, mas a arquitetura só cita validação para `openInEditor` | ARQUITETURA §3.5/§9.4 | GR-12 | Aplicar a mesma validação em `getPageContent` |
-| L-27 | `.env`, `.env.*` e `.npmrc` são lidos como texto de configuração e não há exclusão padrão; eles podem conter chaves e tokens que seriam enviados ao provedor | `scanner.ts`, ARQUITETURA §3.1 | SEG-26/ING-13 e privacidade | Excluir `.env*`, `.npmrc` e arquivos de chave por padrão (ou confirmar antes); enquanto isso o README orienta `axon.excludeGlobs` |
+| L-27 | `.env`, `.env.*` e `.npmrc` são lidos como texto de configuração e não há exclusão padrão; eles podem conter chaves e tokens que seriam enviados ao provedor | `scanner.ts`, ARQUITETURA §3.1 | SEG-26/ING-13 e privacidade | Excluir `.env*`, `.npmrc` e arquivos de chave por padrão (ou confirmar antes); enquanto isso o README orienta `openllm.excludeGlobs` |
 | L-28 | ARQUITETURA §2.2 diz que `log.md` "começa com `# Log de operações`", mas §2.1 e a implementação gravam frontmatter YAML (`type: log`) antes do título; além disso `index.md`/`log.md` são meta páginas fora do grafo (§3.5) | ARQUITETURA §2.1/§2.2/§3.5 | WR-08/GR-08 (ajustados na 1ª execução da integração) | Alinhar a redação: o corpo do log começa no título, após o frontmatter; meta páginas não viram nós |
 
 ---

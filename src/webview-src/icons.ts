@@ -1,5 +1,5 @@
 /**
- * Ícones inline (SVG) da interface do Axon Wiki.
+ * Ícones inline (SVG) da interface do OpenLLM Wiki.
  * Nenhum recurso externo: tudo é desenhado com traço em currentColor.
  */
 
@@ -79,20 +79,20 @@ export function icon(name: IconName, size = 16, className = ''): string {
   return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${PATHS[name]}</svg>`;
 }
 
-/** Marca gráfica do Axon: nós conectados formando um "A" estilizado. */
-export function axonMark(size = 28, className = ''): string {
-  const cls = className ? `axon-mark ${className}` : 'axon-mark';
+/** Marca gráfica do OpenLLM: nós conectados em uma rede. */
+export function openllmMark(size = 28, className = ''): string {
+  const cls = className ? `openllm-mark ${className}` : 'openllm-mark';
   return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
     <defs>
-      <linearGradient id="axon-grad-${size}" x1="6" y1="42" x2="42" y2="6" gradientUnits="userSpaceOnUse">
+      <linearGradient id="openllm-grad-${size}" x1="6" y1="42" x2="42" y2="6" gradientUnits="userSpaceOnUse">
         <stop offset="0" stop-color="#22D3EE"/>
         <stop offset="0.55" stop-color="#8B5CF6"/>
         <stop offset="1" stop-color="#F472B6"/>
       </linearGradient>
     </defs>
     <rect x="1.5" y="1.5" width="45" height="45" rx="13" fill="#0E1120" stroke="#242A45"/>
-    <path d="M13 35L24 12.5L35 35" stroke="url(#axon-grad-${size})" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M18 27h12" stroke="url(#axon-grad-${size})" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+    <path d="M13 35L24 12.5L35 35" stroke="url(#openllm-grad-${size})" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M18 27h12" stroke="url(#openllm-grad-${size})" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
     <circle cx="13" cy="35" r="3.4" fill="#22D3EE"/>
     <circle cx="35" cy="35" r="3.4" fill="#F472B6"/>
     <circle cx="24" cy="12.5" r="3.8" fill="#8B5CF6"/>

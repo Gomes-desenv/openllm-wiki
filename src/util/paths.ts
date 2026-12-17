@@ -117,7 +117,7 @@ export function escapeHtml(value: string): string {
 }
 
 /** Valida nome de pasta da wiki: sem separadores nem caracteres proibidos. */
-export function sanitizeFolderName(value: string, fallback = 'axon-wiki'): string {
+export function sanitizeFolderName(value: string, fallback = 'openllm-wiki'): string {
   const cleaned = String(value ?? '').trim().replace(/[\\/:*?"<>|]/g, '').replace(/^\.+/, '').trim();
   return cleaned || fallback;
 }

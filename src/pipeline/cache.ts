@@ -1,5 +1,5 @@
 /**
- * Cache em disco do Axon Wiki: lotes analisados e síntese geral.
+ * Cache em disco do OpenLLM Wiki: lotes analisados e síntese geral.
  * Chaves são SHA-256 determinísticos (versão do prompt + modelo + idioma + conteúdo).
  */
 
@@ -15,9 +15,10 @@ export interface BatchCacheFile {
   sha256: string;
 }
 
-/** Chave do lote: sha256(promptVersion + modelo + idioma + pares (caminho, sha256)). */
+/** Chave do lote: inclui versão do prompt, orientações, modelo, idioma e conteúdo. */
 export function batchCacheKey(params: {
   promptVersion: string;
+  guidanceHash: string;
   model: string;
   language: string;
   files: BatchCacheFile[];
@@ -25,6 +26,7 @@ export function batchCacheKey(params: {
   const payload = JSON.stringify([
     'batch',
     params.promptVersion,
+    params.guidanceHash,
     params.model,
     params.language,
     params.files.map((file) => [file.path, file.sha256]),
@@ -32,9 +34,10 @@ export function batchCacheKey(params: {
   return sha256Hex(payload);
 }
 
-/** Chave da síntese: sha256(promptVersion + modelo + idioma + domínio + digest). */
+/** Chave da síntese: inclui versão do prompt e orientações da wiki. */
 export function synthesisCacheKey(params: {
   promptVersion: string;
+  guidanceHash: string;
   model: string;
   language: string;
   domain: string;
@@ -43,6 +46,7 @@ export function synthesisCacheKey(params: {
   const payload = JSON.stringify([
     'synthesis',
     params.promptVersion,
+    params.guidanceHash,
     params.model,
     params.language,
     params.domain,
@@ -63,7 +67,7 @@ function cacheFilePath(kbPath: string, kind: CacheKind, key: string): string {
   if (!/^[a-f0-9]{16,128}$/i.test(key)) {
     throw new Error('Chave de cache inválida.');
   }
-  return path.join(kbPath, '.axon', 'cache', kind, `${key}.json`);
+  return path.join(kbPath, '.openllm', 'cache', kind, `${key}.json`);
 }
 
 async function readJson<T>(fileAbs: string): Promise<T | null> {
@@ -156,7 +160,7 @@ export function isValidSynthesis(value: unknown): value is SynthesisResult {
 /** Lista as chaves de cache existentes (para diagnóstico e testes). */
 export async function listCacheKeys(kbPath: string, kind: CacheKind): Promise<string[]> {
   try {
-    const entries = await fs.readdir(path.join(kbPath, '.axon', 'cache', kind));
+    const entries = await fs.readdir(path.join(kbPath, '.openllm', 'cache', kind));
     return entries.filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)).sort();
   } catch {
     return [];

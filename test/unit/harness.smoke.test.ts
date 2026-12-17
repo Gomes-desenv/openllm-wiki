@@ -52,7 +52,7 @@ test('fake provider: roteiro, streaming, erro e cancelamento', async () => {
   const first = await provider.chat({ system: 's', user: 'u1' });
   assert.equal(first.text, 'primeira resposta');
   assert.equal(first.provider, 'openai');
-  assert.equal(first.model, 'axon-fake-model');
+  assert.equal(first.model, 'openllm-fake-model');
 
   const chunks: string[] = [];
   const second = await provider.chat({ system: 's2', user: 'u2', onToken: (c) => chunks.push(c) });
@@ -181,7 +181,7 @@ test('fs-cases: pasta de exemplo copiada, casos de borda criados e pasta origina
   // nomes duplicados
   assert.ok(existsSync(join(root, 'dup/a/index.md')) && existsSync(join(root, 'dup/b/index.md')));
   // wiki dentro da pasta
-  assert.ok(existsSync(join(root, 'axon-wiki/wiki/overview.md')));
+  assert.ok(existsSync(join(root, 'openllm-wiki/wiki/overview.md')));
   // profundidade e nome longo
   assert.ok(edge.deepFile.split('/').length === 32);
   assert.equal(edge.longName.split('/')[1]?.length, 184);
@@ -203,7 +203,7 @@ test('fs-cases: pasta de exemplo copiada, casos de borda criados e pasta origina
 });
 
 test('fs-cases: makeTempDir + writeFiles + removeDir', async () => {
-  const dir = await makeTempDir('axon-qa-unit-');
+  const dir = await makeTempDir('openllm-qa-unit-');
   assert.ok(existsSync(dir));
   await removeDir(dir);
   assert.equal(existsSync(dir), false);
@@ -240,23 +240,23 @@ test('assertions: frontmatter, wikilinks e higiene de arquivo', () => {
 
 test('vscode stub: Uri, configuração, comandos, painel e watcher', async () => {
   vscode.__state.reset();
-  const uri = vscode.Uri.file('C:/tmp/axon-wiki/wiki/index.md');
-  assert.equal(uri.fsPath, 'C:\\tmp\\axon-wiki\\wiki\\index.md');
-  assert.equal(vscode.Uri.joinPath(vscode.Uri.file('C:/tmp/axon-wiki'), 'wiki', 'index.md').fsPath, 'C:\\tmp\\axon-wiki\\wiki\\index.md');
+  const uri = vscode.Uri.file('C:/tmp/openllm-wiki/wiki/index.md');
+  assert.equal(uri.fsPath, 'C:\\tmp\\openllm-wiki\\wiki\\index.md');
+  assert.equal(vscode.Uri.joinPath(vscode.Uri.file('C:/tmp/openllm-wiki'), 'wiki', 'index.md').fsPath, 'C:\\tmp\\openllm-wiki\\wiki\\index.md');
 
-  const config = vscode.workspace.getConfiguration('axon');
+  const config = vscode.workspace.getConfiguration('openllm');
   assert.equal(config.get('provider'), undefined);
   await config.update('provider', 'openai', vscode.ConfigurationTarget.Global);
   assert.equal(config.get('provider'), 'openai');
-  assert.equal(vscode.__state.configUpdates[0]?.key, 'axon.provider');
+  assert.equal(vscode.__state.configUpdates[0]?.key, 'openllm.provider');
 
-  const disposable = vscode.commands.registerCommand('axon.teste', (a: number, b: number) => a + b);
-  assert.equal(await vscode.commands.executeCommand<number>('axon.teste', 2, 3), 5);
-  assert.ok((await vscode.commands.getCommands()).includes('axon.teste'));
+  const disposable = vscode.commands.registerCommand('openllm.teste', (a: number, b: number) => a + b);
+  assert.equal(await vscode.commands.executeCommand<number>('openllm.teste', 2, 3), 5);
+  assert.ok((await vscode.commands.getCommands()).includes('openllm.teste'));
   disposable.dispose();
-  await assert.rejects(() => vscode.commands.executeCommand('axon.teste'));
+  await assert.rejects(() => vscode.commands.executeCommand('openllm.teste'));
 
-  const panel = vscode.window.createWebviewPanel('axon.panel', 'Axon Wiki', vscode.ViewColumn.Active, { enableScripts: true });
+  const panel = vscode.window.createWebviewPanel('openllm.panel', 'OpenLLM Wiki', vscode.ViewColumn.Active, { enableScripts: true });
   await panel.webview.postMessage({ type: 'init' });
   assert.equal(panel.webview.posted[0]?.type, 'init');
   assert.equal(panel.disposed, false);
@@ -266,13 +266,13 @@ test('vscode stub: Uri, configuração, comandos, painel e watcher', async () =>
   const watcher = vscode.workspace.createFileSystemWatcher('**/wiki/**/*.md');
   let fired = 0;
   watcher.onDidChange(() => (fired += 1));
-  watcher.__fire('change', vscode.Uri.file('C:/tmp/axon-wiki/wiki/index.md'));
+  watcher.__fire('change', vscode.Uri.file('C:/tmp/openllm-wiki/wiki/index.md'));
   assert.equal(fired, 1);
 
-  const secrets = vscode.createSecretStorage({ 'axon.apiKey.openai': 'sk-teste-NAO-e-uma-chave-real' });
-  assert.equal(await secrets.get('axon.apiKey.openai'), 'sk-teste-NAO-e-uma-chave-real');
-  await secrets.delete('axon.apiKey.openai');
-  assert.equal(await secrets.get('axon.apiKey.openai'), undefined);
+  const secrets = vscode.createSecretStorage({ 'openllm.apiKey.openai': 'sk-teste-NAO-e-uma-chave-real' });
+  assert.equal(await secrets.get('openllm.apiKey.openai'), 'sk-teste-NAO-e-uma-chave-real');
+  await secrets.delete('openllm.apiKey.openai');
+  assert.equal(await secrets.get('openllm.apiKey.openai'), undefined);
 
   const ctx = vscode.createFakeContext();
   assert.equal(ctx.subscriptions.length, 0);

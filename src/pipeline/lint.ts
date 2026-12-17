@@ -1,7 +1,7 @@
 /**
  * Lint determinístico da wiki (sem chamadas à IA): órfãos, links quebrados,
  * páginas sem fontes, contradições registradas e perguntas sugeridas.
- * Gera `.axon/lint.md` e anexa a operação ao `wiki/log.md`.
+ * Gera `.openllm/lint.md` e anexa a operação ao `wiki/log.md`.
  */
 
 import { promises as fs } from 'node:fs';
@@ -119,7 +119,7 @@ function ref(page: { meta: { path: string; title: string } }): LintPageRef {
 }
 
 /**
- * Calcula e grava o relatório de lint em `.axon/lint.md` e anexa a entrada no log.
+ * Calcula e grava o relatório de lint em `.openllm/lint.md` e anexa a entrada no log.
  * Nunca chama a IA e nunca lança exceção por páginas ausentes.
  */
 export async function runLint(kbPath: string, now: Date | string = new Date()): Promise<LintReport> {
@@ -195,7 +195,7 @@ export async function runLint(kbPath: string, now: Date | string = new Date()): 
   const suggestedQuestions = stateQuestions.length > 0 ? stateQuestions.slice(0, 5) : [...DEFAULT_LINT_QUESTIONS];
 
   const ok = orphans.length === 0 && brokenLinks.length === 0 && withoutSources.length === 0;
-  const reportPath = '.axon/lint.md';
+  const reportPath = '.openllm/lint.md';
   const pageCount = pages.length;
   const linkCount = built.graph.edges.length;
 
@@ -256,7 +256,7 @@ export async function runLint(kbPath: string, now: Date | string = new Date()): 
   }
   lines.push('');
 
-  const reportAbs = path.join(kbAbs, '.axon', 'lint.md');
+  const reportAbs = path.join(kbAbs, '.openllm', 'lint.md');
   await fs.mkdir(path.dirname(reportAbs), { recursive: true });
   await fs.writeFile(reportAbs, `${lines.join('\n')}\n`, 'utf8');
 

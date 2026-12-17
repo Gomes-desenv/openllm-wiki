@@ -13,7 +13,7 @@ esbuild.js
 .gitignore
 *.vsix
 out-test/**
-.axon-preview/**
+.openllm-preview/**
 media/obsidian-graph-reference.png
 media/banner.svg
 media/logo.svg

@@ -1,15 +1,15 @@
 /**
- * Painel webview do Axon Wiki (`axon.panel`): único por janela, mantém o
+ * Painel webview do OpenLLM Wiki (`openllm.panel`): único por janela, mantém o
  * estado da wiki aberta, executa a ingestão com progresso/cancelamento,
  * responde às mensagens do webview e observa mudanças em `wiki/**\/*.md` e
- * `.axon/state.json`.
+ * `.openllm/state.json`.
  *
  * Segurança: o webview nunca recebe chaves de API (apenas `secretStatus`),
  * mensagens são validadas por tipo e erros são enviados sem stack trace.
  */
 
 import { randomBytes } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type {
@@ -47,13 +47,14 @@ import { ingestWiki } from './pipeline/ingest';
 import { buildWikiGraph, getPageContent, persistGraph, resolvePagePath } from './pipeline/graph';
 import { kbInfoFromState, isWikiFolder, readState } from './pipeline/state';
 import { cleanRelPath, isSafeRelPath, resolveInside, toPosix } from './util/paths';
+import { sameWikiPath, withoutWikiLibraryReference } from './util/wikiLibrary';
 import { isoDateTime } from './util/text';
-import type { AxonTreeProvider } from './tree';
+import type { OpenLlmTreeProvider } from './tree';
 
-export const PANEL_VIEW_TYPE = 'axon.panel';
-const PANEL_TITLE = 'Axon Wiki';
-export const KB_STATE_KEY = 'axon.currentKb';
-const WIKI_LIBRARY_KEY = 'axon.wikiLibrary';
+export const PANEL_VIEW_TYPE = 'openllm.panel';
+const PANEL_TITLE = 'OpenLLM Wiki';
+export const KB_STATE_KEY = 'openllm.currentKb';
+const WIKI_LIBRARY_KEY = 'openllm.wikiLibrary';
 const MAX_LOGS = 60;
 const WATCH_DEBOUNCE_MS = 350;
 const VALID_TABS: readonly PanelTab[] = ['wiki', 'graph', 'result', 'wikis', 'settings'];
@@ -154,19 +155,19 @@ interface Snapshot {
   graph: GraphData;
 }
 
-export class AxonPanel {
-  private static instance: AxonPanel | undefined;
+export class OpenLlmPanel {
+  private static instance: OpenLlmPanel | undefined;
 
   /** Instância ativa (ou cria o controlador sem abrir o webview ainda). */
-  static ensure(context: vscode.ExtensionContext, tree: AxonTreeProvider): AxonPanel {
-    if (!AxonPanel.instance) {
-      AxonPanel.instance = new AxonPanel(context, tree);
+  static ensure(context: vscode.ExtensionContext, tree: OpenLlmTreeProvider): OpenLlmPanel {
+    if (!OpenLlmPanel.instance) {
+      OpenLlmPanel.instance = new OpenLlmPanel(context, tree);
     }
-    return AxonPanel.instance;
+    return OpenLlmPanel.instance;
   }
 
-  static getInstance(): AxonPanel | undefined {
-    return AxonPanel.instance;
+  static getInstance(): OpenLlmPanel | undefined {
+    return OpenLlmPanel.instance;
   }
 
   private panel: vscode.WebviewPanel | undefined;
@@ -194,7 +195,7 @@ export class AxonPanel {
 
   private constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly tree: AxonTreeProvider
+    private readonly tree: OpenLlmTreeProvider
   ) {
     this.loadLibrary();
   }
@@ -267,7 +268,7 @@ export class AxonPanel {
     );
     this.panelDisposables.push(
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration('axon')) {
+        if (event.affectsConfiguration('openllm')) {
           void this.notifySettingsChanged();
         }
       })
@@ -298,8 +299,8 @@ export class AxonPanel {
     this.panel = undefined;
     this.webviewReady = false;
     this.pendingOpenAsk = false;
-    if (AxonPanel.instance === this) {
-      AxonPanel.instance = undefined;
+    if (OpenLlmPanel.instance === this) {
+      OpenLlmPanel.instance = undefined;
     }
   }
 
@@ -330,7 +331,7 @@ export class AxonPanel {
 <body>
   <div id="root"></div>
   <noscript>
-    <p>Ative o JavaScript para usar o painel visual do Axon Wiki. A árvore lateral Axon Wiki continua funcionando.</p>
+    <p>Ative o JavaScript para usar o painel visual do OpenLLM Wiki. A árvore lateral OpenLLM Wiki continua funcionando.</p>
   </noscript>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
@@ -387,9 +388,16 @@ export class AxonPanel {
   }
 
   private loadLibrary(): WikiLibraryItem[] {
-    const stored = this.context.globalState.get<WikiLibraryItem[]>(WIKI_LIBRARY_KEY);
+    const stored = this.context.globalState.get<WikiLibraryItem[]>(WIKI_LIBRARY_KEY)
+      ?? this.context.globalState.get<WikiLibraryItem[]>('axon.wikiLibrary');
+    const availabilities = new Set(['available', 'missing', 'invalid', 'unavailable']);
     this.library = Array.isArray(stored)
-      ? stored.filter((item) => item && typeof item.kbPath === 'string')
+      ? stored
+          .filter((item) => item && typeof item.kbPath === 'string')
+          .map((item) => ({
+            ...item,
+            availability: availabilities.has(item.availability || '') ? item.availability : undefined,
+          }))
       : [];
     return this.library;
   }
@@ -408,6 +416,7 @@ export class AxonPanel {
         domain: kb.domain,
         updatedAt: kb.updatedAt,
         pageCount: kb.pageCount,
+        availability: 'available',
       };
       const other = this.library.filter((entry) => path.resolve(entry.kbPath) !== path.resolve(kbPath));
       this.library = [item, ...other].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
@@ -420,12 +429,66 @@ export class AxonPanel {
     }
   }
 
-  private async discoverOutputRootLibrary(outputRoot: string, wikiFolderName: string): Promise<void> {
+  private async libraryAvailability(kbPath: string): Promise<NonNullable<WikiLibraryItem['availability']>> {
+    const resolved = path.resolve(kbPath);
+    let stat;
+    try {
+      stat = await fs.stat(resolved);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        return 'missing';
+      }
+      if (code === 'EACCES' || code === 'EPERM') {
+        return 'unavailable';
+      }
+      throw error;
+    }
+    if (!stat.isDirectory()) {
+      return 'invalid';
+    }
+    try {
+      await fs.access(path.join(resolved, '.openllm', 'state.json'), fsConstants.R_OK);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        try {
+          await fs.access(path.join(resolved, '.axon', 'state.json'), fsConstants.R_OK);
+        } catch (legacyError) {
+          const legacyCode = (legacyError as NodeJS.ErrnoException).code;
+          if (legacyCode === 'ENOENT' || legacyCode === 'ENOTDIR') return 'invalid';
+          if (legacyCode === 'EACCES' || legacyCode === 'EPERM') return 'unavailable';
+          throw legacyError;
+        }
+      } else if (code === 'EACCES' || code === 'EPERM') {
+        return 'unavailable';
+      } else {
+        throw error;
+      }
+    }
+    return (await isWikiFolder(resolved)) ? 'available' : 'invalid';
+  }
+
+  private async validateLibraryAvailability(): Promise<void> {
+    const next = await Promise.all(
+      this.library.map(async (item) => ({
+        ...item,
+        availability: await this.libraryAvailability(item.kbPath),
+      }))
+    );
+    this.library = next;
+    await this.context.globalState.update(WIKI_LIBRARY_KEY, this.library);
+  }
+
+  private async discoverOutputRootLibrary(outputRoot: string, wikiFolderName: string): Promise<boolean> {
     if (!outputRoot) {
-      return;
+      return true;
     }
     const root = path.resolve(outputRoot);
-    const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+    const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => null);
+    if (!entries) {
+      return false;
+    }
     for (const entry of entries) {
       if (!entry.isDirectory()) {
         continue;
@@ -435,6 +498,23 @@ export class AxonPanel {
         await this.registerInLibrary(kbPath, false);
       }
     }
+    return true;
+  }
+
+  private async refreshWikiLibrary(): Promise<void> {
+    await this.validateLibraryAvailability();
+    const settings = await getPublicSettings(this.context.secrets);
+    const discovered = await this.discoverOutputRootLibrary(settings.outputRoot, settings.wikiFolderName);
+    if (!discovered) {
+      this.post({ type: 'libraryUpdated', library: this.library });
+      this.notice('error', 'Não foi possível ler a pasta central configurada. As wikis existentes foram mantidas; verifique o caminho e as permissões.');
+      return;
+    }
+    if (this.kbPath) {
+      await this.registerInLibrary(this.kbPath, false);
+    }
+    this.post({ type: 'libraryUpdated', library: this.library });
+    this.notice('success', 'Biblioteca atualizada. Nenhum arquivo da wiki foi alterado.');
   }
 
   private postQueue(): void {
@@ -564,9 +644,22 @@ export class AxonPanel {
   }
 
   private isKnownLibraryPath(kbPath: string): boolean {
-    const resolved = path.resolve(kbPath);
-    const normalize = (value: string): string => (process.platform === 'win32' ? value.toLowerCase() : value);
-    return this.library.some((item) => normalize(path.resolve(item.kbPath)) === normalize(resolved));
+    return this.library.some((item) => sameWikiPath(item.kbPath, kbPath));
+  }
+
+  private async removeLibraryReference(rawPath: unknown): Promise<void> {
+    if (typeof rawPath !== 'string' || !this.isKnownLibraryPath(rawPath)) {
+      this.notice('warn', 'Esta wiki não está na biblioteca.');
+      return;
+    }
+    const resolved = path.resolve(rawPath);
+    if (this.kbPath && sameWikiPath(this.kbPath, resolved)) {
+      await this.setKbPath(null);
+    }
+    this.library = withoutWikiLibraryReference(this.library, resolved);
+    await this.context.globalState.update(WIKI_LIBRARY_KEY, this.library);
+    this.post({ type: 'libraryUpdated', library: this.library });
+    this.notice('success', 'Referência removida da biblioteca. Os arquivos da wiki não foram alterados.');
   }
 
   private async revealLibraryFolder(rawPath: unknown): Promise<void> {
@@ -575,8 +668,14 @@ export class AxonPanel {
       return;
     }
     const target = path.resolve(rawPath);
-    if (!(await isWikiFolder(target))) {
-      this.notice('warn', 'Esta wiki não existe mais na pasta registrada.');
+    try {
+      const stat = await fs.stat(target);
+      if (!stat.isDirectory()) {
+        this.notice('warn', 'A pasta registrada não é mais uma pasta.');
+        return;
+      }
+    } catch (error) {
+      this.notice('warn', `A pasta da wiki não está disponível: ${safeErrorMessage(error)}`);
       return;
     }
     try {
@@ -589,11 +688,11 @@ export class AxonPanel {
     }
   }
 
-  /** Atualiza `axon.hasWiki` conforme a wiki atual tenha `.axon/state.json`. */
+  /** Atualiza `openllm.hasWiki` conforme a wiki atual tenha `.openllm/state.json`. */
   async updateHasWiki(): Promise<void> {
     const has = this.kbPath ? await isWikiFolder(this.kbPath) : false;
     try {
-      await vscode.commands.executeCommand('setContext', 'axon.hasWiki', has);
+      await vscode.commands.executeCommand('setContext', 'openllm.hasWiki', has);
     } catch {
       // comando de contexto indisponível em testes
     }
@@ -634,7 +733,7 @@ export class AxonPanel {
         new vscode.RelativePattern(vscode.Uri.file(kbPath), 'wiki/**/*.md')
       );
       const stateWatcher = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(vscode.Uri.file(kbPath), '.axon/state.json')
+        new vscode.RelativePattern(vscode.Uri.file(kbPath), '{.openllm,.axon}/state.json')
       );
       for (const watcher of [wikiWatcher, stateWatcher]) {
         this.watcherDisposables.push(watcher);
@@ -783,6 +882,7 @@ export class AxonPanel {
     const kbPath = this.kbPath;
     const settings = await getPublicSettings(this.context.secrets);
     await this.discoverOutputRootLibrary(settings.outputRoot, settings.wikiFolderName);
+    await this.validateLibraryAvailability();
     const library = this.library;
     let snapshot = this.snapshot;
     let initialPage: WikiPageContent | null = null;
@@ -954,12 +1054,20 @@ export class AxonPanel {
             await this.setKbPath(path.resolve(kbPath));
             this.show('wiki');
           } else {
-            this.notice('warn', 'Esta wiki não existe mais na pasta configurada.');
+            await this.validateLibraryAvailability();
+            this.post({ type: 'libraryUpdated', library: this.library });
+            this.notice('warn', 'Esta pasta já não contém uma wiki válida. Atualize a biblioteca ou remova apenas a referência.');
           }
           break;
         }
         case 'openWikiLibraryFolder':
           await this.revealLibraryFolder(message.kbPath);
+          break;
+        case 'removeWikiLibraryItem':
+          await this.removeLibraryReference(message.kbPath);
+          break;
+        case 'refreshWikiLibrary':
+          await this.refreshWikiLibrary();
           break;
         case 'chooseOutputRoot':
           await this.handleChooseOutputRoot();
@@ -977,7 +1085,7 @@ export class AxonPanel {
           break;
         }
         case 'startRun':
-          void this.startRun(message.force === true);
+          await this.startRun(message.force === true);
           break;
         case 'cancelRun':
           this.handleCancelRun();
@@ -1004,10 +1112,10 @@ export class AxonPanel {
           await this.handleSaveAnswer(message.question, message.answer, message.sources);
           break;
         case 'generateWiki':
-          await vscode.commands.executeCommand('axon.generateWiki');
+          await vscode.commands.executeCommand('openllm.generateWiki');
           break;
         case 'openSettings':
-          await vscode.commands.executeCommand('workbench.action.openSettings', 'axon');
+          await vscode.commands.executeCommand('workbench.action.openSettings', 'openllm');
           break;
         case 'refresh':
           await this.handleRefresh();
@@ -1082,9 +1190,9 @@ export class AxonPanel {
     if (!rel.toLowerCase().endsWith('.md')) {
       rel = `${rel}.md`;
     }
-    const allowed = rel.startsWith('wiki/') || rel === 'schema.md' || rel === 'purpose.md' || rel === '.axon/lint.md';
+    const allowed = rel.startsWith('wiki/') || rel === 'schema.md' || rel === 'purpose.md' || rel === '.openllm/lint.md';
     if (!allowed) {
-      throw new Error('Somente páginas da wiki (wiki/...), schema.md, purpose.md ou .axon/lint.md podem ser abertos no editor.');
+      throw new Error('Somente páginas da wiki (wiki/...), schema.md, purpose.md ou .openllm/lint.md podem ser abertos no editor.');
     }
     const abs = resolveInside(kbPath, rel, path);
     if (!abs) {
@@ -1533,8 +1641,8 @@ export class AxonPanel {
       if (finalResult.ok) {
         if (!controller.signal.aborted) {
           const text = finalResult.reused
-            ? `Axon Wiki: nada mudou, ${finalResult.pagesTotal} página(s) reaproveitada(s) do cache.`
-            : `Axon Wiki pronto: ${finalResult.pagesTotal} página(s) e ${finalResult.links} conexão(ões) em ${(finalResult.durationMs / 1000).toFixed(1)}s.`;
+            ? `OpenLLM Wiki: nada mudou, ${finalResult.pagesTotal} página(s) reaproveitada(s) do cache.`
+            : `OpenLLM Wiki pronto: ${finalResult.pagesTotal} página(s) e ${finalResult.links} conexão(ões) em ${(finalResult.durationMs / 1000).toFixed(1)}s.`;
           void vscode.window.showInformationMessage(text);
         }
       } else if (finalResult.cancelled) {
@@ -1551,7 +1659,7 @@ export class AxonPanel {
       if (failedLlm) {
         void vscode.window.showErrorMessage(message, 'Configurar Modelo de IA').then((choice) => {
           if (choice === 'Configurar Modelo de IA') {
-            void vscode.commands.executeCommand('axon.configure');
+            void vscode.commands.executeCommand('openllm.configure');
           }
         });
       } else {

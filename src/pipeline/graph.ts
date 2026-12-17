@@ -446,15 +446,15 @@ export async function buildWikiGraph(kbPath: string, now: Date | string = new Da
   return { graph, pages, brokenLinks, backlinks, outbound, bodies };
 }
 
-/** Persiste o grafo em `.axon/graph.json`. */
+/** Persiste o grafo em `.openllm/graph.json`. */
 export async function persistGraph(kbPath: string, graph: GraphData): Promise<void> {
   const kbAbs = path.resolve(kbPath);
-  const fileAbs = path.join(kbAbs, '.axon', 'graph.json');
+  const fileAbs = path.join(kbAbs, '.openllm', 'graph.json');
   await fs.mkdir(path.dirname(fileAbs), { recursive: true });
   await fs.writeFile(fileAbs, `${JSON.stringify(graph, null, 2)}\n`, 'utf8');
 }
 
-/** Recalcula o grafo e grava `.axon/graph.json`. */
+/** Recalcula o grafo e grava `.openllm/graph.json`. */
 export async function recomputeGraph(kbPath: string, now: Date | string = new Date()): Promise<GraphBuildResult> {
   const result = await buildWikiGraph(kbPath, now);
   await persistGraph(kbPath, result.graph);

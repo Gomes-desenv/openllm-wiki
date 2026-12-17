@@ -34,7 +34,7 @@ test('UT-GLOB-01: glob, exclusões e caminhos seguros', () => {
   assert.equal(isSafeRelPath('../secreto.txt'), false);
   assert.equal(isSafeRelPath('C:/Windows/x'), false);
   assert.equal(toPosix('docs\\arquivo.md'), 'docs/arquivo.md');
-  assert.equal(sanitizeFolderName('  '), 'axon-wiki');
+  assert.equal(sanitizeFolderName('  '), 'openllm-wiki');
 });
 
 test('UT-SLUG-01: slug, título normalizado e colisões', () => {
@@ -52,6 +52,6 @@ test('UT-TXT-01: texto, datas e hash determinísticos', () => {
   assert.equal(stripMarkdownInline('**Cliente** [API](url)'), 'Cliente API');
   assert.equal(isoDate('2026-12-17T12:00:00Z'), '2026-12-17');
   assert.match(isoDateTime('2026-12-17T12:00:00Z'), /^2026-12-17T/);
-  assert.equal(shortHash(sha256Hex('axon')).length, 12);
-  assert.equal(sha256Hex('axon'), sha256Hex('axon'));
+  assert.equal(shortHash(sha256Hex('openllm')).length, 12);
+  assert.equal(sha256Hex('openllm'), sha256Hex('openllm'));
 });

@@ -8,7 +8,7 @@ let cached: string | null = null;
 export function repoRoot(): string {
   if (cached) return cached;
   const here = dirname(fileURLToPath(import.meta.url));
-  const seeds = [process.env.AXON_REPO_ROOT, process.cwd(), here].filter((s): s is string => Boolean(s));
+  const seeds = [process.env.OPENLLM_REPO_ROOT, process.cwd(), here].filter((s): s is string => Boolean(s));
   for (const seed of seeds) {
     let dir = resolve(seed);
     for (let depth = 0; depth < 8; depth++) {
@@ -21,7 +21,7 @@ export function repoRoot(): string {
       dir = parent;
     }
   }
-  throw new Error(`Raiz do axon-wiki não encontrada. Sementes: ${seeds.join(' | ')}`);
+  throw new Error(`Raiz do openllm-wiki não encontrada. Sementes: ${seeds.join(' | ')}`);
 }
 
 export function fixturesDir(): string {

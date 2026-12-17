@@ -1,9 +1,9 @@
-# Estudo de base: LLM Wiki, grafo do Obsidian e a extensão Axon Wiki
+# Estudo de base: LLM Wiki, grafo do Obsidian e a extensão OpenLLM Wiki
 
-> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+> **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
 **Data:** 17 de dezembro de 2026  
-**Escopo:** origens e estrutura do padrão *LLM Wiki* de Andrej Karpathy, implementações de referência, o Graph View do Obsidian, APIs do VS Code e as decisões que orientam o Axon Wiki.
+**Escopo:** origens e estrutura do padrão *LLM Wiki* de Andrej Karpathy, implementações de referência, o Graph View do Obsidian, APIs do VS Code e as decisões que orientam o OpenLLM Wiki.
 
 ---
 
@@ -12,8 +12,8 @@
 1. **O padrão LLM Wiki** foi publicado por Andrej Karpathy em abril de 2026 como um *idea file* (`llm-wiki.md`), não como software. A proposta é simples: em vez de o modelo reler documentos brutos a cada pergunta (RAG), ele **compila e mantém uma wiki persistente em Markdown**, interligada por `[[wikilinks]]`, com três camadas (fontes brutas, wiki e esquema), três operações (ingerir, consultar, revisar) e dois arquivos de navegação (`index.md` e `log.md`).
 2. **O valor está na acumulação.** Referências cruzadas, contradições e sínteses já estão prontas quando a pergunta chega; cada nova fonte enriquece o conjunto em vez de recomeçar do zero.
 3. **O Obsidian Graph View** é a interface que torna essa teia visível: nós são notas, linhas são links, o tamanho do nó cresce com o número de referências, e o usuário pode filtrar, agrupar por cor, ajustar forças físicas (centro, repulsão, atração, distância), dar zoom, arrastar e clicar para abrir a nota.
-4. **No ecossistema** (mais de 3.700 repositórios já em setembro de 2026, segundo o levantamento de referência) destacam-se implementações que adicionam ingestão em duas etapas, cache por hash SHA-256, fila persistente, detecção de comunidades, grafo de conhecimento e acabamento de produto. O Axon Wiki aproveita essas lições sem perder a simplicidade do padrão.
-5. **O posicionamento do Axon Wiki:** unir, em uma extensão para VS Code, a geração automática de uma wiki a partir de *qualquer pasta* (com foco em sistemas), o padrão de pastas do conceito, um leitor com backlinks e um grafo inspirado no Obsidian, com apresentação dark neon profissional e assinatura discreta da Cérebro Studio.
+4. **No ecossistema** (mais de 3.700 repositórios já em setembro de 2026, segundo o levantamento de referência) destacam-se implementações que adicionam ingestão em duas etapas, cache por hash SHA-256, fila persistente, detecção de comunidades, grafo de conhecimento e acabamento de produto. O OpenLLM Wiki aproveita essas lições sem perder a simplicidade do padrão.
+5. **O posicionamento do OpenLLM Wiki:** unir, em uma extensão para VS Code, a geração automática de uma wiki a partir de *qualquer pasta* (com foco em sistemas), o padrão de pastas do conceito, um leitor com backlinks e um grafo inspirado no Obsidian, com apresentação dark neon profissional e assinatura discreta da Cérebro Studio.
 
 ---
 
@@ -64,7 +64,7 @@
 
 O levamento público [theNewFolder/llm-wiki](https://github.com/theNewFolder/llm-wiki) (compilado em setembro de 2026) e o guia [Knowledgework](https://knowledgework.ai/guides/llm-wiki) ajudam a separar o que é ideia original do que são convenções adotadas depois.
 
-| Projeto / referência | Forma | Contribuição principal | Lição para o Axon Wiki |
+| Projeto / referência | Forma | Contribuição principal | Lição para o OpenLLM Wiki |
 |---|---|---|---|
 | [nashsu/llm_wiki](https://github.com/nashsu/llm_wiki) | App desktop (Tauri) | Ingestão em duas etapas (análise e depois geração), cache SHA-256, fila persistente, grafo com 4 sinais de relevância, detecção de comunidades de Louvain, sistema de revisão assíncrona | Validar a ingestão em etapas e reaproveitar conteúdo não alterado; tratar o grafo como cidadão de primeira classe |
 | [AgriciDaniel/claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) | Skills de agente + cofre Obsidian | Skills coordenadas e escrita segura no cofre | O cofre Markdown é um formato de saída poderoso e portátil |
@@ -97,7 +97,7 @@ wiki/
 
 ### 3.2 Riscos conhecidos e mitigação adotada
 
-| Risco | Descrição | Decisão no Axon Wiki |
+| Risco | Descrição | Decisão no OpenLLM Wiki |
 |---|---|---|
 | Índice que sai de sincronia | Editar `index.md` à mão a cada ingestão acumula erros | `index.md` é regenerado pelo código a partir das páginas e do frontmatter, nunca pela memória do modelo |
 | Páginas "confiantemente erradas" | O modelo pode escrever com segurança algo sem base na fonte | Resumos, entidades e conceitos carregam a lista de fontes; links para a página da fonte e para o texto bruto ficam na própria página |
@@ -132,7 +132,7 @@ wiki/
 | **Forces** | Center force, repel force, link force, link distance | Ajusta a física: compactação geral, repulsão entre nós, rigidez das ligações e comprimento das linhas |
 | **Restore default settings** | Botão no topo do painel | Volta tudo ao padrão |
 
-### 4.3 Como reproduzir fielmente no Axon Wiki
+### 4.3 Como reproduzir fielmente no OpenLLM Wiki
 
 A receita técnica adotada:
 
@@ -146,7 +146,7 @@ A receita técnica adotada:
 
 ### 4.4 Adaptação ao domínio de uma wiki de conhecimento
 
-Os conceitos do Obsidian (tags, anexos) não têm equivalente direto em uma wiki gerada. O Axon Wiki mantém a mesma estrutura de painel e os mesmos tipos de controle, adaptando os filtros:
+Os conceitos do Obsidian (tags, anexos) não têm equivalente direto em uma wiki gerada. O OpenLLM Wiki mantém a mesma estrutura de painel e os mesmos tipos de controle, adaptando os filtros:
 
 - **Filters:** busca por título/resumo, alternar **órfãos**, alternar tipos de página (visão geral, fontes, entidades, conceitos, sínteses, perguntas).
 - **Groups:** legenda e cores por tipo de página; o usuário pode trocar a cor de cada grupo.
@@ -167,7 +167,7 @@ Os conceitos do Obsidian (tags, anexos) não têm equivalente direto em uma wiki
 
 ### 5.2 Provedores alternativos (OpenAI-compatível, Anthropic e Gemini)
 
-Como o `vscode.lm` depende de extensões instaladas (neste ambiente não há nenhuma), o Axon Wiki também fala diretamente com provedores por HTTP, escolhidos nas configurações:
+Como o `vscode.lm` depende de extensões instaladas (neste ambiente não há nenhuma), o OpenLLM Wiki também fala diretamente com provedores por HTTP, escolhidos nas configurações:
 
 | Provedor | Endpoint padrão | Autenticação | Cobre |
 |---|---|---|---|
@@ -199,18 +199,19 @@ Como o `vscode.lm` depende de extensões instaladas (neste ambiente não há nen
 
 ---
 
-## 6. Do conceito ao Axon Wiki
+## 6. Do conceito ao OpenLLM Wiki
 
-| Conceito estudado | Como aparece no Axon Wiki |
+| Conceito estudado | Como aparece no OpenLLM Wiki |
 |---|---|
-| Três camadas | `raw/` (manifesto + retratos textuais imutáveis das fontes), `wiki/` (páginas Markdown geradas), `schema.md` e `purpose.md` (esquema e intenção) |
+| Três camadas | `raw/` (manifesto + retratos textuais imutáveis das fontes), `wiki/` (páginas Markdown geradas), `schema.md` e `purpose.md` (esquema e intenção, incluídos nos prompts com limite de 12 KiB por arquivo) |
 | Ingestão | Varredura da pasta, extração para `raw/sources`, análise por lotes com o modelo, digest estruturado, síntese geral, geração determinística de páginas e atualização de `index.md` e `log.md` |
 | Ingestão incremental | Lotes e síntese armazenados em cache por hash SHA-256; arquivos inalterados não gastam tokens |
 | Consulta | "Perguntar à Wiki": busca por relevância nas páginas, resposta com citações `[[Página]]` e opção de arquivar em `wiki/queries/` |
-| Revisão (lint) | Comando "Verificar Saúde da Wiki": páginas órfãs, links quebrados, páginas sem fontes, contradições registradas e perguntas sugeridas; relatório salvo em `.axon/lint.md` e registrado no log |
+| Revisão (lint) | Comando "Verificar Saúde da Wiki": páginas órfãs, links quebrados, páginas sem fontes, contradições já registradas e perguntas sugeridas; relatório salvo em `.openllm/lint.md` e registrado no log. Não descobre novas contradições sem revisão humana. |
 | `index.md` e `log.md` | Gerados pelo código: catálogo sempre em sincronia e registro cronológico com prefixo `## [AAAA-MM-DD] operação | ...` |
+| Proteção de edições | Páginas geradas (exceto o log append-only) carregam marcador de integridade; páginas modificadas ou legadas sem marcador são preservadas e sinalizadas, em vez de sobrescritas ou removidas |
 | Grafo do Obsidian | Aba "Grafo" em Canvas 2D + `d3-force`, com Filtros, Grupos, Exibição e Forças, zoom, arrasto, hover, clique abre a página, orçamento de configurações persistido |
-| Produto | Extensão VS Code "Axon Wiki", tema dark neon, assinatura sutil da Cérebro Studio, README completo, licença MIT, repositório público e release `.vsix` no GitHub |
+| Produto | Extensão VS Code "OpenLLM Wiki", tema dark neon, assinatura sutil da Cérebro Studio, README completo, licença MIT, repositório público e release `.vsix` no GitHub |
 
 ---
 

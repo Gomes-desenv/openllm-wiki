@@ -29,7 +29,7 @@ if (files.length === 0) {
 
 console.log(`[test] ${files.length} arquivo(s) de teste -> node --test`);
 const args = ['--test', '--test-reporter=spec', ...files];
-const child = spawn(process.execPath, args, { stdio: 'inherit', cwd: REPO_ROOT, env: { ...process.env, AXON_REPO_ROOT: REPO_ROOT } });
+const child = spawn(process.execPath, args, { stdio: 'inherit', cwd: REPO_ROOT, env: { ...process.env, OPENLLM_REPO_ROOT: REPO_ROOT } });
 child.on('exit', (code, signal) => {
   if (signal) process.exit(1);
   process.exit(code ?? 1);

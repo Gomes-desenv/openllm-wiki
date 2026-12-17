@@ -34,16 +34,16 @@ export async function run(testsRoot: string, callback: (error?: Error | null) =>
   process.on('unhandledRejection', onUnhandled);
 
   let results: TestResult[] = [];
-  log(`[axon-qa] VS Code ${vscode.version} | testsRoot=${testsRoot}`);
+  log(`[openllm-qa] VS Code ${vscode.version} | testsRoot=${testsRoot}`);
   try {
     results = await runSuites(
       suites,
-      { repoRoot: process.env.AXON_REPO_ROOT ?? join(__dirname, '..', '..') },
-      { only: process.env.AXON_TEST_ONLY || undefined, log }
+      { repoRoot: process.env.OPENLLM_REPO_ROOT ?? join(__dirname, '..', '..') },
+      { only: process.env.OPENLLM_TEST_ONLY || undefined, log }
     );
   } catch (error) {
     const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    log(`[axon-qa] erro fatal no runner: ${message}`);
+    log(`[openllm-qa] erro fatal no runner: ${message}`);
     unhandled.push(`fatal: ${message}`);
   }
 
@@ -55,23 +55,23 @@ export async function run(testsRoot: string, callback: (error?: Error | null) =>
     startedAt,
     finishedAt: new Date().toISOString(),
     vscodeVersion: vscode.version,
-    only: process.env.AXON_TEST_ONLY || null,
+    only: process.env.OPENLLM_TEST_ONLY || null,
     results,
     unhandled,
     counts
   };
-  const reportPath = process.env.AXON_TEST_REPORT || join(__dirname, '..', 'integration-report.json');
+  const reportPath = process.env.OPENLLM_TEST_REPORT || join(__dirname, '..', 'integration-report.json');
   try {
     mkdirSync(dirname(reportPath), { recursive: true });
     writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
-    log(`[axon-qa] relatório: ${reportPath}`);
+    log(`[openllm-qa] relatório: ${reportPath}`);
   } catch (error) {
-    log(`[axon-qa] não foi possível gravar o relatório: ${String(error)}`);
+    log(`[openllm-qa] não foi possível gravar o relatório: ${String(error)}`);
   }
 
-  log(`\n[axon-qa] resumo: ${counts.passed} passou, ${counts.failed} falhou, ${counts.skipped} pulado, ${unhandled.length} rejeição(ões) não tratada(s)`);
+  log(`\n[openllm-qa] resumo: ${counts.passed} passou, ${counts.failed} falhou, ${counts.skipped} pulado, ${unhandled.length} rejeição(ões) não tratada(s)`);
   if (unhandled.length > 0) {
-    for (const item of unhandled) log(`[axon-qa] rejeição não tratada: ${item}`);
+    for (const item of unhandled) log(`[openllm-qa] rejeição não tratada: ${item}`);
   }
 
   const failed = counts.failed > 0 || unhandled.length > 0;

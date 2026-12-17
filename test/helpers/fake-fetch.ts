@@ -168,7 +168,7 @@ export function sequence(...responders: Responder[]): Responder {
 
 /* ------------------------- formatos de resposta dos provedores ------------------------- */
 
-export function openAiCompletion(text: string, model = 'axon-fake-model'): Response {
+export function openAiCompletion(text: string, model = 'openllm-fake-model'): Response {
   return jsonResponse({
     id: 'chatcmpl-fake',
     object: 'chat.completion',

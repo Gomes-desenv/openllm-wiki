@@ -23,7 +23,7 @@ export const DEFAULT_SCAN_LIMITS = {
   maxFileBytes: 524288,
   maxTotalChars: 1200000,
   excludeGlobs: [] as string[],
-  wikiFolderName: 'axon-wiki',
+  wikiFolderName: 'openllm-wiki',
 } as const;
 
 const LOCKFILE_NAMES = new Set<string>(Array.from(LOCKFILES, (name) => name.toLowerCase()));
@@ -72,8 +72,8 @@ export function isSecretFile(relPath: string, fileName?: string): boolean {
   if (SECRET_EXTENSIONS.has(path.extname(base))) {
     return true;
   }
-  // Chaves privadas SSH (id_rsa, id_ed25519 etc.); a chave pública .pub não é segredo.
-  if (/^id_(rsa|dsa|ecdsa|ed25519)(\.|$)/.test(base) && !base.endsWith('.pub')) {
+  // Chaves privadas SSH (id_rsa, id_ed25519_sk etc.); a chave pública .pub não é segredo.
+  if (/^id_(rsa|dsa|ecdsa|ed25519)(?:_sk)?(\.|$)/.test(base) && !base.endsWith('.pub')) {
     return true;
   }
   return false;
@@ -354,7 +354,7 @@ export async function scanFolder(root: string, options: Partial<ScanOptions> = {
       }
       const lowerName = entry.name.toLowerCase();
       if (entry.isDirectory()) {
-        if (ALWAYS_IGNORED_DIRS.has(lowerName) || lowerName === opts.wikiFolderName?.toLowerCase()) {
+        if (ALWAYS_IGNORED_DIRS.has(lowerName) || lowerName === opts.wikiFolderName?.toLowerCase() || lowerName === 'axon-wiki') {
           continue;
         }
         if (SECRET_DIR_NAMES.has(lowerName) || lowerName === '.docker') {

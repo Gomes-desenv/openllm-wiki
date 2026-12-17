@@ -1,5 +1,5 @@
 /*
- * Harness de pré-visualização do Axon Wiki (somente para desenvolvimento/testes visuais).
+ * Harness de pré-visualização do OpenLLM Wiki (somente para desenvolvimento/testes visuais).
  * Simula a extensão do VS Code: responde ao protocolo WebviewToExt com dados fictícios
  * de uma wiki sobre um sistema chamado "Pulse CRM".
  */
@@ -462,14 +462,14 @@
     maxTotalChars: 1200000,
     batchChars: 48000,
     excludeGlobs: [],
-    wikiFolderName: 'axon-wiki',
+    wikiFolderName: 'openllm-wiki',
     outputRoot: '',
     secretStatus: { 'vscode-lm': false, openai: true, anthropic: false, gemini: false }
   };
 
   const kb = {
-    kbPath: 'C:/projetos/pulse-crm/axon-wiki',
-    name: 'axon-wiki',
+    kbPath: 'C:/projetos/pulse-crm/openllm-wiki',
+    name: 'openllm-wiki',
     sourceRoot: 'C:/projetos/pulse-crm',
     sourceFolderName: 'pulse-crm',
     domain: 'software',
@@ -626,7 +626,7 @@
       'O documento de arquitetura deve ser atualizado para refletir entrega pelo menos uma vez?'
     ],
     ok: false,
-    reportPath: '.axon/lint.md'
+    reportPath: '.openllm/lint.md'
   };
 
   /* ------------------------------ Protocolo ------------------------------ */

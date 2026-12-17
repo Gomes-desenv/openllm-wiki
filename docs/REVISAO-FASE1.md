@@ -1,8 +1,8 @@
 # Revisão antecipada — Fase 1
 
-> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+> **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
-**Data:** 17/12/2026 · **Revisor:** Revisor Extensão VS Code · **Alvo:** Axon Wiki v0.1.0 (em construção)
+**Data:** 17/12/2026 · **Revisor:** Revisor Extensão VS Code · **Alvo:** OpenLLM Wiki v0.1.0 (em construção)
 **Companheiro:** `docs/REVISAO-CHECKLIST.md` (itens verificáveis por prioridade; este relatório aponta o que já dá para antecipar).
 
 > **Registro histórico:** esta revisão foi feita antes da implementação da Fase 2. Os achados abaixo descrevem aquele estágio e não são uma avaliação final da versão atual; consulte a arquitetura, o plano de QA e os testes para o estado documentado do produto.
@@ -25,8 +25,8 @@
 | P0-1 | **Segredos da pasta analisada são copiados e enviados ao modelo.** A lista de exclusão da varredura não cita `.env*`, chaves privadas, `.npmrc`, `.netrc`, `credentials*`, `.aws/**`, `.ssh/**` etc. O texto integral (até 512 KB por arquivo) vai para `raw/sources/` e para o prompt; a wiki pode ser versionada. | `ARQUITETURA.md:109-112`; `ESTUDO-LLM-WIKI.md:105` (só fala das chaves da extensão) | Excluir por padrão arquivos de segredo com motivo `secret` em `skipped`; nunca copiar para `raw/`; avisar no resultado quantos foram ignorados. Teste com `.env` fictício. |
 | P0-2 | **Writer pode apagar/sobrescrever páginas editadas manualmente.** A especificação manda remover páginas antigas de `entities/`, `concepts/`, `synthesis/` e regenerar `overview.md` sem distinguir o que foi gerado do que o usuário editou. | `ARQUITETURA.md:163`, `ARQUITETURA.md:146` | Marcar páginas geradas no frontmatter (`generated: true`); só apagar/sobrescrever com o marcador; se editada, preservar (ou backup `.bak` + aviso). Página manual com mesmo slug nunca é sobrescrita. |
 | P0-3 | **Síntese sem `overview_markdown` derruba a execução inteira** depois de todos os lotes pagos, e o padrão de `maxOutputTokens` (4.096) é baixo para 2–5 temas em Markdown rico; JSON truncado por limite vira erro. | `ARQUITETURA.md:146`; `package.json:246-253` | Aumentar o limite na síntese (ex.: 8.192–16.384, dinâmico) e detectar `finish_reason: length`; dar erro claro e tentar reparo/segunda chamada; fallback de visão geral determinística (key findings + hubs) em vez de falhar tudo. |
-| P0-4 | **`vsce package` falha hoje:** `icon` aponta para `media/icon.png`, que não existe; o vsce rejeita com `The specified icon 'media/icon.png' wasn't found in the extension`. `media/axon-activity.svg` (ícone da Activity Bar) também falta. | `package.json:19`, `package.json:49`; `node_modules/@vscode/vsce/out/package.js:830-831` | Criar `media/icon.png` (128×128 ou 256×256, PNG) e `media/axon-activity.svg`; validar com `vsce package`. |
-| P0-5 | **Validação de caminho por prefixo `wiki/` é contornável.** `startsWith('wiki/')` aceita `wiki/../.axon/state.json`, `wiki\..\..\x` (Windows) e caminho absoluto; a checagem precisa ser por caminho resolvido. | `ARQUITETURA.md:268` (openInEditor), `ARQUITETURA.md:187` (caminhos do webview) | `path.resolve` + `path.relative(root, abs)` sem `..`, sem absoluto, sem `\0`, normalizar `\` e comparar sem caixa no Windows; testes negativos (SEG-07/08 do checklist). |
+| P0-4 | **`vsce package` falha hoje:** `icon` aponta para `media/icon.png`, que não existe; o vsce rejeita com `The specified icon 'media/icon.png' wasn't found in the extension`. `media/openllm-activity.svg` (ícone da Activity Bar) também falta. | `package.json:19`, `package.json:49`; `node_modules/@vscode/vsce/out/package.js:830-831` | Criar `media/icon.png` (128×128 ou 256×256, PNG) e `media/openllm-activity.svg`; validar com `vsce package`. |
+| P0-5 | **Validação de caminho por prefixo `wiki/` é contornável.** `startsWith('wiki/')` aceita `wiki/../.openllm/state.json`, `wiki\..\..\x` (Windows) e caminho absoluto; a checagem precisa ser por caminho resolvido. | `ARQUITETURA.md:268` (openInEditor), `ARQUITETURA.md:187` (caminhos do webview) | `path.resolve` + `path.relative(root, abs)` sem `..`, sem absoluto, sem `\0`, normalizar `\` e comparar sem caixa no Windows; testes negativos (SEG-07/08 do checklist). |
 | P0-6 | **XSS no webview depende de disciplina não verificável em contrato:** títulos, resumos, tooltips, chips de fontes, backlogs e descobertas vêm de arquivos/modelo; se algum for montado com `innerHTML`, executa na origem do webview. Regras próprias de link/imagem no `markdown-it` precisam reusar `validateLink`. | `ARQUITETURA.md:186`, `ARQUITETURA.md:307`, `ARQUITETURA.md:313`; `ESTUDO-LLM-WIKI.md:186` | Proibir `innerHTML` com dado não literal; texto sempre por `textContent`/`createElement`; teste com payloads em título, resumo, tag e wikilink; `html: false` + `md.validateLink`. |
 
 ### P1 — importantes
@@ -67,18 +67,18 @@
 | P2-4 | `.vscodeignore` não exclui `package-lock.json` (≈156 KB) nem `media/screenshots/**` entra no pacote; README precisa de URLs absolutas ou incluir as imagens. | `.vscodeignore:17-19` | Excluir `package-lock.json`; decidir imagens do README (URLs `raw.githubusercontent.com` ou incluir em `media/`). |
 | P2-5 | UI fixa em pt-BR, mas `outputLanguage` aceita `en`/`es`. | `package.json:222-237` | Deixar explícito no README que só o conteúdo gerado muda, ou adotar `l10n`. |
 | P2-6 | `retainContextWhenHidden: true` consome memória; `vscode.setState` já é usado para ajustes do grafo. | `ARQUITETURA.md:261` | Avaliar remover `retainContextWhenHidden` e restaurar estado por `getState/setState`; testar. |
-| P2-7 | Sem `galleryBanner`, sem `walkthroughs`, sem `order`/`tags` nas configurações; `publisher` (`cerebro-studio`) difere do `author` (`Gomes-desenv`). | `package.json:6-9`, `package.json:159-307` | Curadoria de Marketplace; confirmar publisher antes de publicar. |
+| P2-7 | Sem `galleryBanner`, sem `walkthroughs`, sem `order`/`tags` nas configurações; `publisher` (`cerebro-studio`) difere do `author` (`Gomes`). | `package.json:6-9`, `package.json:159-307` | Curadoria de Marketplace; confirmar publisher antes de publicar. |
 | P2-8 | Erros de provedor não padronizam `usage` (tokens) no `RunResult`. | `src/types.ts:229-239`, `src/types.ts:430-472` | Guardar `usage` e mostrar custo/tokens no resultado quando disponível. |
 | P2-9 | Estudo cita "mais de 3.700 repositórios" e "setembro de 2026" sem fonte primária no texto (só o link do levantamento); typo "levamento". | `ESTUDO-LLM-WIKI.md:13`, `ESTUDO-LLM-WIKI.md:63` | Suavizar ("segundo o levantamento referenciado") ou citar a data da consulta; corrigir typo. |
-| P2-10 | `raw/sources` duplica até 150 MB (300 × 512 KB) dentro da pasta do usuário sem aviso de espaço. | `ARQUITETURA.md:121`; `package.json:254-268` | Mostrar tamanho estimado na prévia (P1-3) e explicar no README como limpar `raw/`/`.axon/cache`. |
+| P2-10 | `raw/sources` duplica até 150 MB (300 × 512 KB) dentro da pasta do usuário sem aviso de espaço. | `ARQUITETURA.md:121`; `package.json:254-268` | Mostrar tamanho estimado na prévia (P1-3) e explicar no README como limpar `raw/`/`.openllm/cache`. |
 
 ---
 
 ## 2. Análise crítica do produto e do Graph View
 
-### 2.1 Graph View: Obsidian × Axon Wiki (seção 10 do `ARQUITETURA.md`)
+### 2.1 Graph View: Obsidian × OpenLLM Wiki (seção 10 do `ARQUITETURA.md`)
 
-| Área | Obsidian (estudo §4) | Especificado no Axon (`ARQUITETURA.md` §10.2) | Avaliação e lacuna |
+| Área | Obsidian (estudo §4) | Especificado no OpenLLM (`ARQUITETURA.md` §10.2) | Avaliação e lacuna |
 |---|---|---|---|
 | **Filtros** | Busca de arquivos, tags, anexos, arquivos existentes, órfãos | Busca por título/resumo/tag, switch "Mostrar órfãos", switch por tipo de página com contagem | Adaptação boa. Falta definir se "órfão" é grau 0 no grafo **filtrado** ou na wiki inteira (o lint usa a wiki inteira; a UI deve bater com o lint). Busca não destaca os nós correspondentes no canvas. |
 | **Grupos** | Vários grupos com consulta livre + cor, aplicados em ordem | Lista fixa por tipo de página com cor editável (`<input type="color">`) | Aqui "Grupos" é, na prática, **cores por tipo**. Para quem conhece o Obsidian, o rótulo promete regras por busca/tag e entrega legenda colorida. Sugestão barata: permitir grupos por tag (as tags já estão no frontmatter) ou renomear para "Cores por tipo". |
@@ -119,7 +119,7 @@ O que pode frustrar:
 - **Confiança no conteúdo.** A wiki é gerada por IA; o estudo cita "páginas confiantemente erradas". As fontes por página ajudam, mas o README e o cabeçalho das páginas devem dizer que é rascunho assistido por IA, não verdade.
 - **Privacidade.** O usuário precisa saber, antes de rodar, que o conteúdo dos arquivos (truncado) vai para o provedor escolhido e que `raw/sources` é uma cópia local. Sem isso, gerar a wiki num repositório com `.env` é um acidente esperando para acontecer (P0-1).
 - **Idioma.** UI em pt-BR fixa e conteúdo em `en`/`es` é uma combinação estranha; decidir e documentar.
-- **Multi-root e pasta errada.** Gerar dentro da raiz do workspace cria `axon-wiki/` versionável no meio do projeto; o README deve orientar o `.gitignore` (ou a extensão pergunta uma vez).
+- **Multi-root e pasta errada.** Gerar dentro da raiz do workspace cria `openllm-wiki/` versionável no meio do projeto; o README deve orientar o `.gitignore` (ou a extensão pergunta uma vez).
 - **`purpose.md`/`schema.md` prometem ser editáveis**, mas não ficou claro se o conteúdo editado é enviado ao modelo em execuções seguintes; se não for, o usuário edita e não vê efeito.
 
 ---
@@ -135,7 +135,7 @@ O que pode frustrar:
 | `ARQUITETURA.md:320` | Fallback "sem JS" e "se o canvas falhar" | Mecanismo de detecção não especificado; ver A11Y-06/UX-19. |
 | `ARQUITETURA.md:178` × `package.json:238-305` | Escopo de máquina para provedor/URL | Só provedor/modelo/URL são `machine`; custo e `wikiFolderName` são `window`; ver P1-4. |
 | `ESTUDO-LLM-WIKI.md:186-187` | Imagens externas viram link; nada sobre locais | Imagem local não carrega com `localResourceRoots: [media]`; ver P1-19. |
-| `ARQUITETURA.md:368` × `LICENSE`/`package.json:7-9` | Commits com autoria do dono, sem trailer | `author: Gomes-desenv`, `publisher: cerebro-studio`; confirmar identidade e publisher. |
+| `ARQUITETURA.md:368` × `LICENSE`/`package.json:7-9` | Commits com autoria do dono, sem trailer | `author: Gomes`, `publisher: cerebro-studio`; confirmar identidade e publisher. |
 | `ARQUITETURA.md:344` × `.vscodeignore:17-19` | `media/` guarda screenshots e banner | Excluídos do `.vsix`; README precisa de URLs absolutas ou incluí-los. |
 | `ARQUITETURA.md:361-368` × `package.json:314` | CI verde e testes | `npm test` é placeholder que falha; sem `.github/`. |
 | `ESTUDO-LLM-WIKI.md:137` × `ARQUITETURA.md:318` | `forceCenter` como "center force" | `forceCenter` não tem força proporcional como o slider sugere; usar `forceX/forceY`. |
@@ -144,7 +144,7 @@ O que pode frustrar:
 
 ## 4. Decisões que precisam do Sênior
 
-1. **Segredos na varredura (P0-1):** aprovar a lista padrão de exclusão de arquivos de segredo (`.env*`, chaves, credenciais, `.aws`, `.ssh`, `.npmrc`, `.netrc` etc.) e o motivo `secret` em `skipped`? Algum caso legítimo que o dono queira permitir via `axon.excludeGlobs` invertido?
+1. **Segredos na varredura (P0-1):** aprovar a lista padrão de exclusão de arquivos de segredo (`.env*`, chaves, credenciais, `.aws`, `.ssh`, `.npmrc`, `.netrc` etc.) e o motivo `secret` em `skipped`? Algum caso legítimo que o dono queira permitir via `openllm.excludeGlobs` invertido?
 2. **Páginas editadas à mão (P0-2):** adotar marcador `generated: true` no frontmatter e nunca apagar/sobrescrever página sem o marcador (ou com `updated` diferente do último run)? Backup `.bak` ou só aviso?
 3. **Síntese e limite de saída (P0-3):** subir o padrão de `maxOutputTokens` para 8.192 (ou dinâmico na síntese) e aceitar visão geral de fallback determinística em vez de falhar a execução?
 4. **`index.md`/`log.md` no grafo (P1-2):** excluir do grau e de `topHubs` e ocultar por padrão, ou manter como nós normais? Recomendo excluir do grau e ocultar por padrão.

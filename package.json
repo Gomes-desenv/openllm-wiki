@@ -1,20 +1,20 @@
 {
-  "name": "axon-wiki",
-  "displayName": "Axon Wiki — LLM Wiki & Grafo",
-  "description": "Transforme qualquer pasta em uma wiki viva em Markdown, gerada por IA, com leitor integrado e grafo de conexões no estilo Obsidian.",
+  "name": "openllm-wiki",
+  "displayName": "OpenLLM Wiki",
+  "description": "Transforme qualquer pasta em uma wiki viva em Markdown, gerada por IA, com leitor integrado e grafo de conexões no estilo Obsidian. Construído pelo Cérebro Studio.",
   "version": "0.1.0",
   "publisher": "cerebro-studio",
   "author": {
-    "name": "Gomes-desenv"
+    "name": "Gomes"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Gomes-desenv/axon-wiki.git"
+    "url": "https://github.com/Gomes-desenv/openllm-wiki.git"
   },
-  "homepage": "https://github.com/Gomes-desenv/axon-wiki#readme",
+  "homepage": "https://github.com/Gomes-desenv/openllm-wiki#readme",
   "bugs": {
-    "url": "https://github.com/Gomes-desenv/axon-wiki/issues"
+    "url": "https://github.com/Gomes-desenv/openllm-wiki/issues"
   },
   "icon": "media/icon.png",
   "engines": {
@@ -38,7 +38,7 @@
   ],
   "main": "./out/extension.js",
   "activationEvents": [
-    "onView:axon.explorer"
+    "onView:openllm.explorer"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -50,16 +50,16 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "axon",
-          "title": "Axon Wiki",
-          "icon": "media/axon-activity.svg"
+          "id": "openllm",
+          "title": "OpenLLM Wiki",
+          "icon": "media/openllm-activity.svg"
         }
       ]
     },
     "views": {
-      "axon": [
+      "openllm": [
         {
-          "id": "axon.explorer",
+          "id": "openllm.explorer",
           "name": "Wiki",
           "type": "tree"
         }
@@ -67,125 +67,125 @@
     },
     "viewsWelcome": [
       {
-        "view": "axon.explorer",
-        "contents": "Nenhuma wiki encontrada neste workspace ainda.\n[Gerar Wiki de uma Pasta](command:axon.generateWiki)\n[Configurar Modelo de IA](command:axon.configure)"
+        "view": "openllm.explorer",
+        "contents": "Nenhuma wiki encontrada neste workspace ainda.\n[Gerar Wiki de uma Pasta](command:openllm.generateWiki)\n[Configurar Modelo de IA](command:openllm.configure)"
       }
     ],
     "commands": [
       {
-        "command": "axon.generateWiki",
+        "command": "openllm.generateWiki",
         "title": "Gerar Wiki da Pasta...",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(sparkle)"
       },
       {
-        "command": "axon.openPanel",
+        "command": "openllm.openPanel",
         "title": "Abrir Wiki e Grafo",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(book)"
       },
       {
-        "command": "axon.openGraph",
+        "command": "openllm.openGraph",
         "title": "Abrir Grafo",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(graph)"
       },
       {
-        "command": "axon.ask",
+        "command": "openllm.ask",
         "title": "Perguntar à Wiki",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "axon.lint",
+        "command": "openllm.lint",
         "title": "Verificar Saúde da Wiki (Lint)",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(checklist)"
       },
       {
-        "command": "axon.configure",
+        "command": "openllm.configure",
         "title": "Configurar Modelo de IA",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(settings-gear)"
       },
       {
-        "command": "axon.refresh",
+        "command": "openllm.refresh",
         "title": "Atualizar Árvore e Grafo",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(refresh)"
       },
       {
-        "command": "axon.reanalyze",
+        "command": "openllm.reanalyze",
         "title": "Reanalisar Pasta Atual",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(sync)"
       },
       {
-        "command": "axon.openKbFolder",
+        "command": "openllm.openKbFolder",
         "title": "Abrir Pasta da Wiki",
-        "category": "Axon",
+        "category": "OpenLLM Wiki",
         "icon": "$(folder-opened)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "axon.generateWiki",
-          "when": "view == axon.explorer",
+          "command": "openllm.generateWiki",
+          "when": "view == openllm.explorer",
           "group": "inline@1"
         },
         {
-          "command": "axon.openGraph",
-          "when": "view == axon.explorer",
+          "command": "openllm.openGraph",
+          "when": "view == openllm.explorer",
           "group": "inline@2"
         },
         {
-          "command": "axon.ask",
-          "when": "view == axon.explorer && axon.hasWiki",
+          "command": "openllm.ask",
+          "when": "view == openllm.explorer && openllm.hasWiki",
           "group": "inline@3"
         },
         {
-          "command": "axon.configure",
-          "when": "view == axon.explorer",
+          "command": "openllm.configure",
+          "when": "view == openllm.explorer",
           "group": "inline@4"
         },
         {
-          "command": "axon.lint",
-          "when": "view == axon.explorer && axon.hasWiki",
+          "command": "openllm.lint",
+          "when": "view == openllm.explorer && openllm.hasWiki",
           "group": "1_overflow@1"
         },
         {
-          "command": "axon.refresh",
-          "when": "view == axon.explorer",
+          "command": "openllm.refresh",
+          "when": "view == openllm.explorer",
           "group": "1_overflow@2"
         }
       ],
       "explorer/context": [
         {
-          "command": "axon.generateWiki",
+          "command": "openllm.generateWiki",
           "when": "explorerResourceIsFolder",
           "group": "7_modification@90"
         }
       ],
       "commandPalette": [
         {
-          "command": "axon.refresh",
-          "when": "axon.hasWiki"
+          "command": "openllm.refresh",
+          "when": "openllm.hasWiki"
         },
         {
-          "command": "axon.reanalyze",
-          "when": "axon.hasWiki"
+          "command": "openllm.reanalyze",
+          "when": "openllm.hasWiki"
         },
         {
-          "command": "axon.openKbFolder",
-          "when": "axon.hasWiki"
+          "command": "openllm.openKbFolder",
+          "when": "openllm.hasWiki"
         }
       ]
     },
     "configuration": {
-      "title": "Axon Wiki",
+      "title": "OpenLLM Wiki",
       "properties": {
-        "axon.provider": {
+        "openllm.provider": {
           "type": "string",
           "enum": [
             "vscode-lm",
@@ -203,49 +203,49 @@
           "scope": "machine",
           "markdownDescription": "Provedor de IA usado para gerar a wiki. As chaves de API ficam guardadas no cofre seguro do VS Code (SecretStorage), nunca neste arquivo."
         },
-        "axon.vscodeModel": {
+        "openllm.vscodeModel": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "markdownDescription": "Modelo do VS Code Language Model API no formato `vendor/id` (por exemplo `copilot/gpt-4o`). Vazio escolhe o primeiro modelo disponível."
         },
-        "axon.openai.baseUrl": {
+        "openllm.openai.baseUrl": {
           "type": "string",
           "default": "https://api.openai.com/v1",
           "scope": "machine",
           "description": "URL base do endpoint compatível com OpenAI (ex.: http://localhost:11434/v1 para Ollama)."
         },
-        "axon.openai.model": {
+        "openllm.openai.model": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "description": "Nome do modelo no provedor compatível com OpenAI."
         },
-        "axon.anthropic.baseUrl": {
+        "openllm.anthropic.baseUrl": {
           "type": "string",
           "default": "https://api.anthropic.com",
           "scope": "machine",
           "description": "URL base da API da Anthropic."
         },
-        "axon.anthropic.model": {
+        "openllm.anthropic.model": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "description": "Nome do modelo Claude."
         },
-        "axon.gemini.baseUrl": {
+        "openllm.gemini.baseUrl": {
           "type": "string",
           "default": "https://generativelanguage.googleapis.com/v1beta",
           "scope": "machine",
           "description": "URL base da API do Google Gemini."
         },
-        "axon.gemini.model": {
+        "openllm.gemini.model": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "description": "Nome do modelo Gemini."
         },
-        "axon.outputLanguage": {
+        "openllm.outputLanguage": {
           "type": "string",
           "enum": [
             "pt-BR",
@@ -261,7 +261,7 @@
           "scope": "window",
           "description": "Idioma das páginas, resumos e respostas gerados pela IA."
         },
-        "axon.temperature": {
+        "openllm.temperature": {
           "type": "number",
           "default": 0.2,
           "minimum": 0,
@@ -269,7 +269,7 @@
           "scope": "window",
           "description": "Criatividade do modelo (0 = mais preciso e estável; 1 = mais criativo)."
         },
-        "axon.maxOutputTokens": {
+        "openllm.maxOutputTokens": {
           "type": "number",
           "default": 4096,
           "minimum": 256,
@@ -277,7 +277,7 @@
           "scope": "window",
           "description": "Limite de tokens de saída por chamada ao modelo."
         },
-        "axon.maxFiles": {
+        "openllm.maxFiles": {
           "type": "number",
           "default": 300,
           "minimum": 1,
@@ -285,35 +285,35 @@
           "scope": "window",
           "description": "Número máximo de arquivos incluídos na análise por execução."
         },
-        "axon.maxFileBytes": {
+        "openllm.maxFileBytes": {
           "type": "number",
           "default": 524288,
           "minimum": 4096,
           "scope": "window",
           "description": "Tamanho máximo, em bytes, de cada arquivo lido (arquivos maiores são ignorados)."
         },
-        "axon.maxFileChars": {
+        "openllm.maxFileChars": {
           "type": "number",
           "default": 24000,
           "minimum": 1000,
           "scope": "window",
           "description": "Quantidade máxima de caracteres de cada arquivo enviada ao modelo por lote."
         },
-        "axon.maxTotalChars": {
+        "openllm.maxTotalChars": {
           "type": "number",
           "default": 1200000,
           "minimum": 10000,
           "scope": "window",
           "description": "Orçamento total de caracteres de conteúdo enviados ao modelo por execução."
         },
-        "axon.batchChars": {
+        "openllm.batchChars": {
           "type": "number",
           "default": 48000,
           "minimum": 4000,
           "scope": "window",
           "description": "Tamanho aproximado, em caracteres, de cada lote de arquivos analisado pelo modelo."
         },
-        "axon.excludeGlobs": {
+        "openllm.excludeGlobs": {
           "type": "array",
           "items": {
             "type": "string"
@@ -322,14 +322,14 @@
           "scope": "window",
           "description": "Padrões glob adicionais de arquivos ou pastas a ignorar na varredura (ex.: **/*.snap, docs/legacy/**)."
         },
-        "axon.wikiFolderName": {
+        "openllm.wikiFolderName": {
           "type": "string",
-          "default": "axon-wiki",
+          "default": "openllm-wiki",
           "pattern": "^[^/\\\\:*?\"<>|]+$",
           "scope": "window",
           "description": "Nome da pasta criada dentro da pasta selecionada para guardar a wiki."
         },
-        "axon.outputRoot": {
+        "openllm.outputRoot": {
           "type": "string",
           "default": "",
           "scope": "machine",

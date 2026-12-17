@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { suite } from '../harness';
 import { fake, generated } from '../shared';
-import { getAxonExtension, waitFor } from '../context';
+import { getOpenLlmExtension, waitFor } from '../context';
 
 function requireKbPath(): string {
   assert.ok(generated.kbPath, 'a wiki da suíte 04 não foi gerada; a suíte de lint depende dela');
@@ -13,14 +13,14 @@ function requireKbPath(): string {
 }
 
 export const lintRefreshSuite = suite('06 lint e atualização')
-  .test('VS-08/LT-09/LT-10: axon.lint gera .axon/lint.md e anexa entrada ao log sem reescrevê-lo', async () => {
-    await getAxonExtension().activate();
+  .test('VS-08/LT-09/LT-10: openllm.lint gera .openllm/lint.md e anexa entrada ao log sem reescrevê-lo', async () => {
+    await getOpenLlmExtension().activate();
     const kbPath = requireKbPath();
     const logPath = join(kbPath, 'wiki', 'log.md');
     const logBefore = readFileSync(logPath, 'utf8');
-    await vscode.commands.executeCommand('axon.lint');
-    await waitFor('arquivo .axon/lint.md', () => existsSync(join(kbPath, '.axon', 'lint.md')), 15_000, 200);
-    const report = readFileSync(join(kbPath, '.axon', 'lint.md'), 'utf8');
+    await vscode.commands.executeCommand('openllm.lint');
+    await waitFor('arquivo .openllm/lint.md', () => existsSync(join(kbPath, '.openllm', 'lint.md')), 15_000, 200);
+    const report = readFileSync(join(kbPath, '.openllm', 'lint.md'), 'utf8');
     assert.ok(report.trim().length > 20, 'relatório de lint vazio ou curto demais');
     assert.match(report, /\d{4}-\d{2}-\d{2}/, 'relatório deveria conter a data');
     const logAfter = readFileSync(logPath, 'utf8');
@@ -30,19 +30,19 @@ export const lintRefreshSuite = suite('06 lint e atualização')
   .test('LT-11: lint não chama o provedor de IA', async () => {
     const kbPath = requireKbPath();
     const callsBefore = fake.server?.chatRequests.length ?? 0;
-    rmSync(join(kbPath, '.axon', 'lint.md'), { force: true });
-    await vscode.commands.executeCommand('axon.lint');
-    await waitFor('novo .axon/lint.md', () => existsSync(join(kbPath, '.axon', 'lint.md')), 15_000, 200);
+    rmSync(join(kbPath, '.openllm', 'lint.md'), { force: true });
+    await vscode.commands.executeCommand('openllm.lint');
+    await waitFor('novo .openllm/lint.md', () => existsSync(join(kbPath, '.openllm', 'lint.md')), 15_000, 200);
     const callsAfter = fake.server?.chatRequests.length ?? 0;
     assert.equal(callsAfter, callsBefore, 'lint não deveria chamar o modelo');
   }, 30_000)
-  .test('VS-09: axon.refresh recalcula graph.json a partir das páginas', async () => {
-    await getAxonExtension().activate();
+  .test('VS-09: openllm.refresh recalcula graph.json a partir das páginas', async () => {
+    await getOpenLlmExtension().activate();
     const kbPath = requireKbPath();
-    const graphPath = join(kbPath, '.axon', 'graph.json');
+    const graphPath = join(kbPath, '.openllm', 'graph.json');
     rmSync(graphPath, { force: true });
     assert.equal(existsSync(graphPath), false);
-    await vscode.commands.executeCommand('axon.refresh');
+    await vscode.commands.executeCommand('openllm.refresh');
     await waitFor('graph.json recalculado pelo refresh', () => existsSync(graphPath), 15_000, 200);
     const graph = JSON.parse(readFileSync(graphPath, 'utf8')) as { nodes: unknown[]; edges: unknown[] };
     assert.ok(Array.isArray(graph.nodes) && graph.nodes.length > 0, 'grafo recalculado sem nós');

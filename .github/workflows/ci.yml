@@ -45,6 +45,6 @@ jobs:
       - name: Guardar o VSIX como artefato
         uses: actions/upload-artifact@v4
         with:
-          name: axon-wiki-vsix
-          path: axon-wiki-*.vsix
+          name: openllm-wiki-vsix
+          path: openllm-wiki-*.vsix
           if-no-files-found: error

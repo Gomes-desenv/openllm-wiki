@@ -1,4 +1,4 @@
-"""Gera capturas de tela da interface do Axon Wiki usando o harness de pré-visualização.
+"""Gera capturas de tela da interface do OpenLlm Wiki usando o harness de pré-visualização.
 
 Uso:
     python scripts/preview/shoot.py [scenario ...]
@@ -42,7 +42,7 @@ def launch_browser(p):
     import os
 
     candidates = [
-        os.environ.get("AXON_BROWSER"),
+        os.environ.get("OPENLLM_BROWSER"),
         r"C:/Program Files/Google/Chrome/Application/chrome.exe",
         r"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
         r"C:/Program Files/Microsoft/Edge/Application/msedge.exe",

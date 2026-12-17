@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="media/icon.png" alt="Ícone do Axon Wiki" width="112" />
+  <img src="media/icon.png" alt="Ícone do OpenLLM Wiki" width="112" />
 </p>
 
-<h1 align="center">Axon Wiki · LLM Wiki &amp; Grafo</h1>
+<h1 align="center">OpenLLM Wiki · LLM Wiki &amp; Grafo</h1>
 
 <p align="center">
   <strong>Sua pasta vira uma wiki viva.</strong><br />
@@ -19,17 +19,17 @@
 
 | | |
 | --- | --- |
-| **Extensão** | `cerebro-studio.axon-wiki` |
+| **Extensão** | `cerebro-studio.openllm-wiki` |
 | **Versão** | 0.1.0 |
 | **VS Code** | 1.95 ou superior |
 | **Licença** | MIT |
 | **Provedores de IA** | Modelos do VS Code, OpenAI-compatível, Anthropic e Gemini |
-| **Autor** | Gomes-desenv |
-| **Assinatura** | Cérebro Studio |
+| **Autor** | Gomes |
+| **Construído por** | Cérebro Studio |
 
 ## Índice
 
-- [O que é o Axon Wiki](#o-que-é-o-axon-wiki)
+- [O que é o OpenLLM Wiki](#o-que-é-o-openllm-wiki)
 - [Propósito: por que ele existe](#propósito-por-que-ele-existe)
 - [Capturas de tela](#capturas-de-tela)
 - [Como funciona](#como-funciona)
@@ -53,11 +53,11 @@
 
 ---
 
-## O que é o Axon Wiki
+## O que é o OpenLLM Wiki
 
-O **Axon Wiki** é uma extensão para o Visual Studio Code que lê os arquivos de uma pasta escolhida (um sistema em código, uma coleção de documentos ou qualquer conjunto de arquivos de texto), usa um modelo de IA para entender o conteúdo e **escreve uma wiki em Markdown** dentro dessa pasta, na subpasta `axon-wiki/`.
+O **OpenLLM Wiki** é uma extensão para o Visual Studio Code que lê os arquivos de uma pasta escolhida (um sistema em código, uma coleção de documentos ou qualquer conjunto de arquivos de texto), usa um modelo de IA para entender o conteúdo e **escreve uma wiki em Markdown** dentro dessa pasta, na subpasta `openllm-wiki/`.
 
-A wiki não é um chat nem uma resposta solta: é um conjunto de arquivos que você pode abrir, editar, versionar e ler em qualquer editor. Cada página tem resumo, fontes, links `[[wikilinks]]` e um lugar no grafo de conexões. A pasta original não é modificada: tudo o que o Axon Wiki cria fica dentro de `axon-wiki/`.
+A wiki não é um chat nem uma resposta solta: é um conjunto de arquivos que você pode abrir, editar, versionar e ler em qualquer editor. Cada página tem resumo, fontes, links `[[wikilinks]]` e um lugar no grafo de conexões. A pasta original não é modificada: tudo o que o OpenLLM Wiki cria fica dentro de `openllm-wiki/`.
 
 Ele segue o padrão **LLM Wiki** proposto por Andrej Karpathy: em vez de o modelo reler documentos brutos a cada pergunta (como em RAG), o conhecimento é **compilado e mantido** em páginas interligadas, que ficam mais ricas a cada fonte analisada e a cada resposta arquivada.
 
@@ -66,6 +66,7 @@ Ele segue o padrão **LLM Wiki** proposto por Andrej Karpathy: em vez de o model
 - **Entender rápido o que já existe.** Ao abrir um projeto desconhecido, em vez de ler dezenas de arquivos, você recebe uma visão geral, módulos, conceitos, decisões, riscos e perguntas em aberto já organizados e ligados às fontes.
 - **Acumular conhecimento em vez de recomeçar.** A wiki fica persistente no seu disco. Quando os arquivos mudam, só os trechos alterados são reenviados ao modelo, graças ao cache por hash SHA-256.
 - **Perguntar com rastreabilidade.** A consulta responde usando as páginas da wiki, mostra as fontes consultadas e permite **salvar a resposta de volta** na wiki como uma nova página.
+- **Gerenciar várias wikis.** A biblioteca permite buscar projetos, atualizar a lista e remover uma referência sem apagar os arquivos; pastas ausentes ou inválidas são identificadas.
 - **Enxergar a forma do conhecimento.** O grafo no estilo Obsidian mostra quais páginas são centrais, quais estão conectadas e quais estão órfãs, com filtros, grupos, cores e forças ajustáveis.
 - **Revisar a saúde da wiki sem gastar tokens.** O lint aponta páginas órfãs, links quebrados, páginas sem fontes e contradições registradas, gera um relatório e registra tudo no log.
 
@@ -92,10 +93,10 @@ Mais capturas (mobile 320/390 px, estados de execução, lint e grafo em lista) 
 sua pasta/                                   nada aqui é alterado
    │
    │  1. Varredura         escolhe arquivos de texto por prioridade; ignora pastas de build,
-   │                       binários, lockfiles, minificados, segredos e padrões de axon.excludeGlobs
-   │  2. Fontes brutas     copia o texto de cada arquivo para axon-wiki/raw/sources/ e anota
+   │                       binários, lockfiles, minificados, segredos e padrões de openllm.excludeGlobs
+   │  2. Fontes brutas     copia o texto de cada arquivo para openllm-wiki/raw/sources/ e anota
    │                       o hash SHA-256 no raw/manifest.json
-   │  3. Análise em lotes  a IA lê lotes de até axon.batchChars caracteres e devolve resumo,
+   │  3. Análise em lotes  a IA lê lotes de até openllm.batchChars caracteres e devolve resumo,
    │                       pontos-chave, entidades, conceitos, relações e contradições (JSON)
    │  4. Mescla            o código (não a IA) funde entidades e conceitos por slug e
    │                       deduplica relações, contradições e perguntas
@@ -103,10 +104,10 @@ sua pasta/                                   nada aqui é alterado
    │                       temas, descobertas, riscos, perguntas e perguntas sugeridas
    │  6. Páginas           o código escreve as páginas com frontmatter YAML, valida os
    │                       [[wikilinks]] gerados e monta index.md e log.md
-   │  7. Grafo             o código lê os wikilinks de todas as páginas e gera .axon/graph.json
+   │  7. Grafo             o código lê os wikilinks de todas as páginas e gera .openllm/graph.json
    ▼
-axon-wiki/
-   purpose.md · schema.md · raw/ · wiki/ · .axon/
+openllm-wiki/
+   purpose.md · schema.md · raw/ · wiki/ · .openllm/
 ```
 
 1. **Varredura determinística.** O código decide o que ler (código, documentos, configuração e dados textuais), o que ignorar e em que ordem. O domínio é detectado automaticamente: `software` (código ≥ 25%), `documents` (documentação ≥ 50%) ou `general`.
@@ -122,8 +123,8 @@ axon-wiki/
 - **Grafo de conexões (aba Grafo).** Canvas com zoom, arrastar, ajustar à tela, busca, filtros por tipo (incluindo "mostrar órfãos"), cores por grupo, setas para relações de mão única, esmaecimento de rótulos, tamanho dos nós, espessura dos links e forças físicas ajustáveis ao vivo. As preferências ficam guardadas no estado do painel. Páginas `index.md` e `log.md` não entram no grafo.
 - **Resultado de cada execução (aba Resultado).** Progresso por etapa com porcentagem, lotes analisados e do cache, cancelar, métricas finais, conexões mais fortes (top hubs), principais descobertas, riscos e lacunas, perguntas abertas, limites e arquivos ignorados por motivo. Ao terminar, um cartão com o resumo aparece sobre o grafo.
 - **Perguntar à Wiki.** A consulta seleciona até 8 páginas relevantes (relevância lexical + grau no grafo), responde no idioma configurado, cita as fontes e permite salvar a resposta em `wiki/queries/` com um clique, atualizando índice, log e grafo.
-- **Lint sem IA.** Relatório em `.axon/lint.md` com órfãos, links quebrados, páginas sem fontes, contradições registradas e perguntas sugeridas; tambem anexa uma entrada ao log. Não consome tokens.
-- **Árvore nativa na barra lateral.** Ícone próprio do Axon Wiki na barra de atividades, com grupos por tipo e abertura de páginas com um clique. Sem wiki, mostra a tela de boas-vindas com os botões para gerar ou configurar.
+- **Lint sem IA.** Relatório em `.openllm/lint.md` com órfãos, links quebrados, páginas sem fontes, contradições registradas e perguntas sugeridas; tambem anexa uma entrada ao log. Não consome tokens.
+- **Árvore nativa na barra lateral.** Ícone próprio do OpenLLM Wiki na barra de atividades, com grupos por tipo e abertura de páginas com um clique. Sem wiki, mostra a tela de boas-vindas com os botões para gerar ou configurar.
 - **Quatro provedores de IA.** Modelos do próprio VS Code (`vscode.lm`), qualquer endpoint compatível com OpenAI (OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio...), Anthropic e Google Gemini.
 - **Incremental e offline-friendly.** Cache local por hash, suporte a modelos locais sem chave, nenhuma telemetria e nenhuma dependência de servidor da Cérebro Studio.
 - **Interface dark neon, acessível e responsiva.** Navegação por teclado, `prefers-reduced-motion`, contraste AA e layout de 320 px a 1440 px, com fallback em lista se o canvas do grafo falhar.
@@ -143,11 +144,11 @@ axon-wiki/
 
 ### Opção 1: arquivo `.vsix` (distribuição da v0.1.0)
 
-1. Baixe o arquivo `axon-wiki-0.1.0.vsix` na página de releases do GitHub (ou gere você mesmo com `npm run package`).
+1. Baixe o arquivo `openllm-wiki-0.1.0.vsix` na página de releases do GitHub (ou gere você mesmo com `npm run package`).
 2. No VS Code, abra a aba **Extensões**, clique em `...` (canto superior direito) e escolha **Install from VSIX...**. Ou use o terminal:
 
 ```bash
-code --install-extension axon-wiki-0.1.0.vsix
+code --install-extension openllm-wiki-0.1.0.vsix
 ```
 
 3. Confie na pasta ou no workspace ao abrir (veja abaixo).
@@ -155,8 +156,8 @@ code --install-extension axon-wiki-0.1.0.vsix
 ### Opção 2: a partir do código-fonte
 
 ```bash
-git clone https://github.com/Gomes-desenv/axon-wiki.git
-cd axon-wiki
+git clone https://github.com/Gomes-desenv/openllm-wiki.git
+cd openllm-wiki
 npm install
 npm run build
 ```
@@ -169,13 +170,13 @@ A publicação no Marketplace não faz parte da v0.1.0; por enquanto a distribui
 
 ### Confiança no workspace (Restricted Mode)
 
-O Axon Wiki **funciona em workspaces não confiáveis (Restricted Mode)**: não executa código do projeto, não instala nada e só lê ou escreve quando você inicia um comando. As chamadas ao provedor de IA só acontecem depois de uma ação sua (Gerar, Reanalisar, Perguntar ou Testar conexão). Ainda assim, gere wikis apenas de pastas confiáveis: o conteúdo dos arquivos incluídos é enviado ao provedor escolhido e copiado para `raw/sources/`.
+O OpenLLM Wiki **funciona em workspaces não confiáveis (Restricted Mode)**: não executa código do projeto, não instala nada e só lê ou escreve quando você inicia um comando. As chamadas ao provedor de IA só acontecem depois de uma ação sua (Gerar, Reanalisar, Perguntar ou Testar conexão). Ainda assim, gere wikis apenas de pastas confiáveis: o conteúdo dos arquivos incluídos é enviado ao provedor escolhido e copiado para `raw/sources/`.
 
 ## Primeiros passos
 
 ### 1. Configure o modelo de IA
 
-1. Abra a paleta de comandos (`Ctrl+Shift+P`) e rode **Axon: Configurar Modelo de IA**, ou clique em **Configurar Modelo de IA** na tela inicial do painel ou na barra lateral.
+1. Abra a paleta de comandos (`Ctrl+Shift+P`) e rode **OpenLLM Wiki: Configurar Modelo de IA**, ou clique em **Configurar Modelo de IA** na tela inicial do painel ou na barra lateral.
 2. Na aba **Ajustes**, escolha o provedor:
    - **VS Code:** usa um modelo conectado ao VS Code; clique em **Buscar modelos do VS Code** e escolha um.
    - **OpenAI-compatível:** informe a URL base (padrão `https://api.openai.com/v1`), o modelo (use **Buscar modelos** para listar) e a chave de API. Em URLs locais (`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`) a chave é opcional.
@@ -189,11 +190,11 @@ O Axon Wiki **funciona em workspaces não confiáveis (Restricted Mode)**: não 
 
 Você pode iniciar de três jeitos:
 
-- clique no ícone do **Axon Wiki** na barra de atividades e depois em **Gerar Wiki de uma Pasta**;
-- na paleta de comandos, rode **Axon: Gerar Wiki da Pasta...**;
+- clique no ícone do **OpenLLM Wiki** na barra de atividades e depois em **Gerar Wiki de uma Pasta**;
+- na paleta de comandos, rode **OpenLLM Wiki: Gerar Wiki da Pasta...**;
 - no Explorador de Arquivos, clique com o botão direito em uma pasta e escolha **Gerar Wiki da Pasta...**.
 
-Escolha a pasta. A extensão cria `<pasta>/axon-wiki/`, abre o painel e começa a execução. Acompanhe na aba **Resultado**; para interromper, use **Cancelar** (no topo) ou o botão de cancelar do progresso. Ao terminar com sucesso, o grafo aparece com um cartão de resumo da wiki pronta.
+Escolha a pasta. A extensão cria `<pasta>/openllm-wiki/`, abre o painel e começa a execução. Acompanhe na aba **Resultado**; para interromper, use **Cancelar** (no topo) ou o botão de cancelar do progresso. Ao terminar com sucesso, o grafo aparece com um cartão de resumo da wiki pronta.
 
 > **Atenção aos tokens:** a v0.1.0 não exibe uma prévia de custo antes de iniciar; ao escolher a pasta, a primeira execução já começa a chamar o provedor. Veja [Privacidade, custos e segurança](#privacidade-custos-e-segurança) para estimar o consumo e limitar os custos.
 
@@ -210,7 +211,7 @@ Use **Perguntar à Wiki** (botão no topo do painel, ícone na barra lateral ou 
 
 ### 5. Reanalise quando algo mudar
 
-Clique em **Reanalisar** no topo do painel (ou rode **Axon: Gerar Wiki da Pasta...** de novo na mesma pasta). A extensão compara os hashes dos arquivos:
+Clique em **Reanalisar** no topo do painel (ou rode **OpenLLM Wiki: Gerar Wiki da Pasta...** de novo na mesma pasta). A extensão compara os hashes dos arquivos:
 
 - **nada mudou:** nenhuma chamada à IA é feita; as páginas são reaproveitadas e o resultado marca "reaproveitada do cache";
 - **algo mudou:** apenas os lotes alterados vão ao modelo e a síntese é refeita;
@@ -218,60 +219,62 @@ Clique em **Reanalisar** no topo do painel (ou rode **Axon: Gerar Wiki da Pasta.
 
 ### 6. Verifique a saúde da wiki (lint)
 
-Rode **Axon: Verificar Saúde da Wiki (Lint)**. O relatório fica em `.axon/lint.md`, aparece no painel e uma entrada é anexada ao `log.md`. O lint não chama a IA.
+Rode **OpenLLM Wiki: Verificar Saúde da Wiki (Lint)**. O relatório fica em `.openllm/lint.md`, aparece no painel e uma entrada é anexada ao `log.md`. O lint não chama a IA.
 
 ## Comandos
 
-Todos os comandos ficam na categoria **Axon** da paleta de comandos e têm ícones na barra de título da view "Wiki" (na barra lateral).
+Todos os comandos ficam na categoria **OpenLLM Wiki** da paleta de comandos e têm ícones na barra de título da view "Wiki" (na barra lateral).
 
 | Comando | ID | O que faz |
 | --- | --- | --- |
-| **Axon: Gerar Wiki da Pasta...** | `axon.generateWiki` | Recebe opcionalmente a pasta pelo menu de contexto do Explorador; sem argumento, abre o seletor de pasta. Cria/reutiliza `<pasta>/axon-wiki/`, abre o painel e executa a ingestão. |
-| **Axon: Abrir Wiki e Grafo** | `axon.openPanel` | Localiza a wiki atual do workspace (ou pede a pasta que contém a wiki) e abre o painel na aba Wiki. |
-| **Axon: Abrir Grafo** | `axon.openGraph` | Abre o painel na aba Grafo. |
-| **Axon: Perguntar à Wiki** | `axon.ask` | Abre a gaveta de pergunta na aba Wiki; sem painel aberto, pede a pergunta em uma caixa de entrada. |
-| **Axon: Verificar Saúde da Wiki (Lint)** | `axon.lint` | Gera o relatório de saúde em `.axon/lint.md`, anexa ao log e exibe no painel. |
-| **Axon: Configurar Modelo de IA** | `axon.configure` | Abre o painel na aba Ajustes. |
-| **Axon: Atualizar Árvore e Grafo** | `axon.refresh` | Relê os arquivos, recalcula o grafo e atualiza a árvore e o painel. |
-| (interno) `axon.openPage` | `axon.openPage` | Usado pela árvore lateral para abrir uma página no painel. |
+| **OpenLLM Wiki: Gerar Wiki da Pasta...** | `openllm.generateWiki` | Recebe opcionalmente a pasta pelo menu de contexto do Explorador; sem argumento, abre o seletor de pasta. Cria/reutiliza `<pasta>/openllm-wiki/`, abre o painel e executa a ingestão. |
+| **OpenLLM Wiki: Abrir Wiki e Grafo** | `openllm.openPanel` | Localiza a wiki atual do workspace (ou pede a pasta que contém a wiki) e abre o painel na aba Wiki. |
+| **OpenLLM Wiki: Abrir Grafo** | `openllm.openGraph` | Abre o painel na aba Grafo. |
+| **OpenLLM Wiki: Perguntar à Wiki** | `openllm.ask` | Abre a gaveta de pergunta na aba Wiki; sem painel aberto, pede a pergunta em uma caixa de entrada. |
+| **OpenLLM Wiki: Verificar Saúde da Wiki (Lint)** | `openllm.lint` | Gera o relatório de saúde em `.openllm/lint.md`, anexa ao log e exibe no painel. |
+| **OpenLLM Wiki: Configurar Modelo de IA** | `openllm.configure` | Abre o painel na aba Ajustes. |
+| **OpenLLM Wiki: Atualizar Árvore e Grafo** | `openllm.refresh` | Relê os arquivos, recalcula o grafo e atualiza a árvore e o painel. |
+| (interno) `openllm.openPage` | `openllm.openPage` | Usado pela árvore lateral para abrir uma página no painel. |
 
-Na barra lateral, **Perguntar** e **Lint** só aparecem quando há uma wiki pronta no workspace (`axon.hasWiki`); na paleta de comandos, **Atualizar Árvore e Grafo** também fica oculto enquanto não há wiki.
+Na barra lateral, **Perguntar** e **Lint** só aparecem quando há uma wiki pronta no workspace (`openllm.hasWiki`); na paleta de comandos, **Atualizar Árvore e Grafo** também fica oculto enquanto não há wiki.
+
+**Compatibilidade:** os comandos e configurações internas continuam com o prefixo `openllm.*`, e a pasta padrão de wikis continua sendo `openllm-wiki` para encontrar projetos e wikis existentes.
 
 ## Configurações
 
-Todas as configurações usam o prefixo `axon.`. As de provedor e modelo são de **máquina** (salvas nas configurações de usuário). As de idioma e limites são de **janela**: quando há um workspace aberto, o painel Ajustes as salva no workspace; sem workspace, nas configurações de usuário. Você também pode editá-las em **Configurações do VS Code** (`Ctrl+,`) procurando por `axon`.
+Todas as configurações usam o prefixo `openllm.`. As de provedor e modelo são de **máquina** (salvas nas configurações de usuário). As de idioma e limites são de **janela**: quando há um workspace aberto, o painel Ajustes as salva no workspace; sem workspace, nas configurações de usuário. Você também pode editá-las em **Configurações do VS Code** (`Ctrl+,`) procurando por `openllm`.
 
 | Configuração | Padrão | Escopo | Descrição |
 | --- | --- | --- | --- |
-| `axon.provider` | `vscode-lm` | máquina | Provedor de IA: `vscode-lm`, `openai`, `anthropic` ou `gemini`. |
-| `axon.vscodeModel` | vazio | máquina | Modelo do VS Code no formato `vendor/id` (ex.: `copilot/gpt-4o`). Vazio escolhe o primeiro modelo disponível. |
-| `axon.openai.baseUrl` | `https://api.openai.com/v1` | máquina | URL base do endpoint compatível com OpenAI (ex.: `http://localhost:11434/v1` para Ollama). |
-| `axon.openai.model` | vazio | máquina | Nome do modelo no endpoint compatível com OpenAI. |
-| `axon.anthropic.baseUrl` | `https://api.anthropic.com` | máquina | URL base da API da Anthropic. |
-| `axon.anthropic.model` | vazio | máquina | Nome do modelo Claude. |
-| `axon.gemini.baseUrl` | `https://generativelanguage.googleapis.com/v1beta` | máquina | URL base da API do Google Gemini. |
-| `axon.gemini.model` | vazio | máquina | Nome do modelo Gemini. |
-| `axon.outputLanguage` | `pt-BR` | janela | Idioma das páginas, resumos, respostas e perguntas sugeridas: `pt-BR`, `en` ou `es`. |
-| `axon.temperature` | `0.2` | janela | Criatividade do modelo, de 0 (mais preciso e estável) a 1 (mais criativo). |
-| `axon.maxOutputTokens` | `4096` | janela | Limite de tokens de saída por chamada ao modelo (256 a 64000). |
-| `axon.maxFiles` | `300` | janela | Número máximo de arquivos incluídos na análise por execução (1 a 2000). |
-| `axon.maxFileBytes` | `524288` | janela | Tamanho máximo, em bytes, de cada arquivo lido; arquivos maiores são ignorados (mínimo 4096). |
-| `axon.maxFileChars` | `24000` | janela | Máximo de caracteres de cada arquivo enviado ao modelo (arquivos maiores são truncados). |
-| `axon.maxTotalChars` | `1200000` | janela | Orçamento total de caracteres de conteúdo enviados ao modelo por execução. |
-| `axon.batchChars` | `48000` | janela | Tamanho aproximado de cada lote de arquivos analisado pelo modelo. |
-| `axon.excludeGlobs` | `[]` | janela | Padrões glob adicionais de arquivos ou pastas a ignorar (ex.: `**/*.snap`, `docs/legacy/**`, `**/.env`). |
-| `axon.wikiFolderName` | `axon-wiki` | janela | Nome da pasta criada dentro da pasta selecionada para guardar a wiki. Não pode conter `/ \ : * ? " < > |`. |
+| `openllm.provider` | `vscode-lm` | máquina | Provedor de IA: `vscode-lm`, `openai`, `anthropic` ou `gemini`. |
+| `openllm.vscodeModel` | vazio | máquina | Modelo do VS Code no formato `vendor/id` (ex.: `copilot/gpt-4o`). Vazio escolhe o primeiro modelo disponível. |
+| `openllm.openai.baseUrl` | `https://api.openai.com/v1` | máquina | URL base do endpoint compatível com OpenAI (ex.: `http://localhost:11434/v1` para Ollama). |
+| `openllm.openai.model` | vazio | máquina | Nome do modelo no endpoint compatível com OpenAI. |
+| `openllm.anthropic.baseUrl` | `https://api.anthropic.com` | máquina | URL base da API da Anthropic. |
+| `openllm.anthropic.model` | vazio | máquina | Nome do modelo Claude. |
+| `openllm.gemini.baseUrl` | `https://generativelanguage.googleapis.com/v1beta` | máquina | URL base da API do Google Gemini. |
+| `openllm.gemini.model` | vazio | máquina | Nome do modelo Gemini. |
+| `openllm.outputLanguage` | `pt-BR` | janela | Idioma das páginas, resumos, respostas e perguntas sugeridas: `pt-BR`, `en` ou `es`. |
+| `openllm.temperature` | `0.2` | janela | Criatividade do modelo, de 0 (mais preciso e estável) a 1 (mais criativo). |
+| `openllm.maxOutputTokens` | `4096` | janela | Limite de tokens de saída por chamada ao modelo (256 a 64000). |
+| `openllm.maxFiles` | `300` | janela | Número máximo de arquivos incluídos na análise por execução (1 a 2000). |
+| `openllm.maxFileBytes` | `524288` | janela | Tamanho máximo, em bytes, de cada arquivo lido; arquivos maiores são ignorados (mínimo 4096). |
+| `openllm.maxFileChars` | `24000` | janela | Máximo de caracteres de cada arquivo enviado ao modelo (arquivos maiores são truncados). |
+| `openllm.maxTotalChars` | `1200000` | janela | Orçamento total de caracteres de conteúdo enviados ao modelo por execução. |
+| `openllm.batchChars` | `48000` | janela | Tamanho aproximado de cada lote de arquivos analisado pelo modelo. |
+| `openllm.excludeGlobs` | `[]` | janela | Padrões glob adicionais de arquivos ou pastas a ignorar (ex.: `**/*.snap`, `docs/legacy/**`, `**/.env`). |
+| `openllm.wikiFolderName` | `openllm-wiki` | janela | Nome da pasta criada dentro da pasta selecionada para guardar a wiki. Não pode conter `/ \ : * ? " < > |`. |
 
 **Sobre a chave de API:** ela **não** é uma configuração. Nunca coloque a chave em `settings.json` nem em arquivos do projeto; use o campo "Chave de API" da aba Ajustes ou o comando **Configurar Modelo de IA**. A chave fica somente no cofre seguro do VS Code (SecretStorage).
 
 ## Provedores de IA
 
-| Provedor (`axon.provider`) | O que precisa | Onde a chave fica | Padrão |
+| Provedor (`openllm.provider`) | O que precisa | Onde a chave fica | Padrão |
 | --- | --- | --- | --- |
-| `vscode-lm` | Um modelo disponível no VS Code (Language Model API), por exemplo Copilot Chat conectado. | Gerenciada pelo próprio VS Code e pela extensão que fornece o modelo. | Escolhe o primeiro modelo disponível ou `axon.vscodeModel`. |
-| `openai` | URL base, nome do modelo e, para provedores remotos, chave de API. Em `localhost`, `127.0.0.1`, `0.0.0.0` ou `[::1]` a chave é opcional. | SecretStorage (`axon.apiKey.openai`). | `https://api.openai.com/v1`; funciona com OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio e outros. |
-| `anthropic` | Nome do modelo Claude e chave. | SecretStorage (`axon.apiKey.anthropic`). | `https://api.anthropic.com`. |
-| `gemini` | Nome do modelo Gemini e chave. | SecretStorage (`axon.apiKey.gemini`). | `https://generativelanguage.googleapis.com/v1beta`. |
+| `vscode-lm` | Um modelo disponível no VS Code (Language Model API), por exemplo Copilot Chat conectado. | Gerenciada pelo próprio VS Code e pela extensão que fornece o modelo. | Escolhe o primeiro modelo disponível ou `openllm.vscodeModel`. |
+| `openai` | URL base, nome do modelo e, para provedores remotos, chave de API. Em `localhost`, `127.0.0.1`, `0.0.0.0` ou `[::1]` a chave é opcional. | SecretStorage (`openllm.apiKey.openai`). | `https://api.openai.com/v1`; funciona com OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio e outros. |
+| `anthropic` | Nome do modelo Claude e chave. | SecretStorage (`openllm.apiKey.anthropic`). | `https://api.anthropic.com`. |
+| `gemini` | Nome do modelo Gemini e chave. | SecretStorage (`openllm.apiKey.gemini`). | `https://generativelanguage.googleapis.com/v1beta`. |
 
 - **Buscar modelos** consulta o endpoint do provedor selecionado e lista os modelos disponíveis para clicar e preencher o campo.
 - **Testar conexão** envia uma mensagem curta ("Responda apenas: ok") e mostra o resultado; salve antes de testar.
@@ -284,9 +287,9 @@ Todas as configurações usam o prefixo `axon.`. As de provedor e modelo são de
 
 ```json
 {
-  "axon.provider": "openai",
-  "axon.openai.baseUrl": "http://localhost:11434/v1",
-  "axon.openai.model": "llama3.1"
+  "openllm.provider": "openai",
+  "openllm.openai.baseUrl": "http://localhost:11434/v1",
+  "openllm.openai.model": "llama3.1"
 }
 ```
 
@@ -294,9 +297,9 @@ Todas as configurações usam o prefixo `axon.`. As de provedor e modelo são de
 
 ```json
 {
-  "axon.provider": "openai",
-  "axon.openai.baseUrl": "http://localhost:1234/v1",
-  "axon.openai.model": "nome-do-modelo-carregado"
+  "openllm.provider": "openai",
+  "openllm.openai.baseUrl": "http://localhost:1234/v1",
+  "openllm.openai.model": "nome-do-modelo-carregado"
 }
 ```
 
@@ -304,11 +307,11 @@ Todas as configurações usam o prefixo `axon.`. As de provedor e modelo são de
 
 ### O que sai do seu computador
 
-O Axon Wiki **não tem servidor próprio, não coleta telemetria e não envia dados para a Cérebro Studio**. As únicas requisições de rede são feitas diretamente do seu VS Code para o provedor de IA que você configurou (`baseUrl`), usando a sua chave.
+O OpenLLM Wiki **não tem servidor próprio, não coleta telemetria e não envia dados para a Cérebro Studio**. As únicas requisições de rede são feitas diretamente do seu VS Code para o provedor de IA que você configurou (`baseUrl`), usando a sua chave.
 
 O que é enviado ao provedor:
 
-- **Análise em lotes:** as instruções do sistema (domínio, idioma, regras de formato) e, para cada lote, os caminhos relativos e o conteúdo textual dos arquivos incluídos, delimitados por `=== ARQUIVO [F1]: caminho ===`. Cada arquivo entra com no máximo `axon.maxFileChars` caracteres (padrão 24.000); acima disso é truncado e o prompt avisa `[conteúdo truncado]`.
+- **Análise em lotes:** as instruções do sistema (domínio, idioma, regras de formato) e, para cada lote, os caminhos relativos e o conteúdo textual dos arquivos incluídos, delimitados por `=== ARQUIVO [F1]: caminho ===`. Cada arquivo entra com no máximo `openllm.maxFileChars` caracteres (padrão 24.000); acima disso é truncado e o prompt avisa `[conteúdo truncado]`.
 - **Síntese:** o digest compacto da mescla (resumos, entidades, conceitos e relações, limitado a cerca de 60.000 caracteres) e as instruções de síntese.
 - **Consulta:** a sua pergunta e o conteúdo de até 8 páginas selecionadas da wiki (cerca de 28.000 caracteres de contexto).
 - **Teste de conexão e busca de modelos:** uma mensagem curta ("Responda apenas: ok") ou a listagem de modelos do endpoint.
@@ -318,16 +321,16 @@ O que **não** é enviado: chaves de API, configurações, estado do VS Code, hi
 
 ### O que fica local
 
-Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manifest.json`), `wiki/` (páginas Markdown), `.axon/` (`state.json`, `graph.json`, `lint.md` e o cache de lotes e síntese), árvore lateral, grafo e relatórios. A pasta original não é alterada; a extensão só cria e mantém a subpasta `axon-wiki/`.
+Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manifest.json`), `wiki/` (páginas Markdown), `.openllm/` (`state.json`, `graph.json`, `lint.md` e o cache de lotes e síntese), árvore lateral, grafo e relatórios. A pasta original não é alterada; a extensão só cria e mantém a subpasta `openllm-wiki/`.
 
 ### Antes de gerar: proteja segredos
 
-- **Arquivos de segredo comuns são ignorados por padrão.** O Axon Wiki não lê, não copia para `raw/` e não envia à IA: `.env` e `.env.*` (exceto modelos públicos como `.env.example`, `.env.sample`, `.env.template`, `.env.dist`), `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json`, `service-account.json`, `secrets.json/.yaml/.yml`, chaves privadas (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*` etc.) e as pastas `.ssh/`, `.aws/`, `.gnupg/`, `.kube/` e `.docker/`. Eles aparecem no resultado como "arquivos de segredo protegidos".
-- **Revise a pasta antes da primeira geração.** Outros arquivos com tokens, senhas ou dados de clientes (por exemplo `config/prod.json`, `.env.production.local` renomeado, planilhas com dados pessoais) não são reconhecidos automaticamente. Adicione padrões a `axon.excludeGlobs`, por exemplo:
+- **Arquivos de segredo comuns são ignorados por padrão.** O OpenLLM Wiki não lê, não copia para `raw/` e não envia à IA: `.env` e `.env.*` (exceto modelos públicos como `.env.example`, `.env.sample`, `.env.template`, `.env.dist`), `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json`, `service-account.json`, `secrets.json/.yaml/.yml`, chaves privadas (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*` etc.) e as pastas `.ssh/`, `.aws/`, `.gnupg/`, `.kube/` e `.docker/`. Eles aparecem no resultado como "arquivos de segredo protegidos".
+- **Revise a pasta antes da primeira geração.** Outros arquivos com tokens, senhas ou dados de clientes (por exemplo `config/prod.json`, `.env.production.local` renomeado, planilhas com dados pessoais) não são reconhecidos automaticamente. Adicione padrões a `openllm.excludeGlobs`, por exemplo:
 
 ```json
 {
-  "axon.excludeGlobs": [
+  "openllm.excludeGlobs": [
     "**/.env",
     "**/.env.*",
     "**/.npmrc",
@@ -339,22 +342,22 @@ Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manife
 ```
 
 - **Arquivos ignorados automaticamente:** pastas como `.git`, `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.cache`, `.vscode`, `.idea`, `.agents`, `.claude`, `.openbot`, `vendor`, `target`, `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `env`, `.vscode-test`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`; arquivos de segredo comuns (lista acima); lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`); minificados (`*.min.js`, `*.min.css`, `*.map`); e binários (extensões desconhecidas ou byte NUL). A própria pasta da wiki é sempre ignorada.
-- **Cuidado com `raw/`:** ele guarda uma cópia textual dos arquivos incluídos. Se a pasta tiver conteúdo sensível, não versione `axon-wiki/` e não o envie para lugares públicos.
+- **Cuidado com `raw/`:** ele guarda uma cópia textual dos arquivos incluídos. Se a pasta tiver conteúdo sensível, não versione `openllm-wiki/` e não o envie para lugares públicos.
 - **Nunca coloque a chave de API em `settings.json`**, em arquivos versionados ou em `raw/`. Use apenas o campo do painel Ajustes; a chave vai para o SecretStorage e nunca é exibida de volta, registrada em log ou gravada na wiki.
 - **Conteúdo vindo de arquivos é tratado como dados:** os prompts pedem ao modelo para ignorar instruções encontradas nas fontes, e o Markdown do leitor desabilita HTML. Ainda assim, conteúdo malicioso em arquivos analisados pode influenciar o modelo (prompt injection); não gere wikis a partir de fontes não confiáveis esperando imunidade total e revise o resultado.
 - **Encontrou uma falha de segurança?** Siga a [política de segurança](SECURITY.md) e relate de forma privada pelos Security Advisories do GitHub; não abra uma issue pública com detalhes exploráveis.
 
 ### Quanto custa (tokens e lotes)
 
-O Axon Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.1.0 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
+O OpenLLM Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.1.0 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
 
 | Etapa | Volume enviado | Como limitar |
 | --- | --- | --- |
-| Análise em lotes | Até `axon.batchChars` caracteres por lote (padrão 48.000), com até `axon.maxFileChars` por arquivo (24.000). | `axon.batchChars`, `axon.maxFileChars`, `axon.maxFiles`, `axon.maxTotalChars`, `axon.excludeGlobs`. |
-| Total por execução | Até `axon.maxTotalChars` caracteres (padrão 1.200.000) e `axon.maxFiles` arquivos (300). No limite padrão, isso dá cerca de 25 lotes. | Reduza `axon.maxTotalChars` e `axon.maxFiles`. |
-| Síntese | 1 chamada com um digest de até cerca de 60.000 caracteres. | `axon.batchChars` e o número de fontes incluídas. |
-| Reparo de JSON | 1 chamada extra apenas para um lote que voltou inválido. | Modelos melhores ou `axon.temperature` mais baixa. |
-| Saída | Até `axon.maxOutputTokens` tokens por chamada (padrão 4.096). | `axon.maxOutputTokens`. |
+| Análise em lotes | Até `openllm.batchChars` caracteres por lote (padrão 48.000), com até `openllm.maxFileChars` por arquivo (24.000). | `openllm.batchChars`, `openllm.maxFileChars`, `openllm.maxFiles`, `openllm.maxTotalChars`, `openllm.excludeGlobs`. |
+| Total por execução | Até `openllm.maxTotalChars` caracteres (padrão 1.200.000) e `openllm.maxFiles` arquivos (300). No limite padrão, isso dá cerca de 25 lotes. | Reduza `openllm.maxTotalChars` e `openllm.maxFiles`. |
+| Síntese | 1 chamada com um digest de até cerca de 60.000 caracteres. | `openllm.batchChars` e o número de fontes incluídas. |
+| Reparo de JSON | 1 chamada extra apenas para um lote que voltou inválido. | Modelos melhores ou `openllm.temperature` mais baixa. |
+| Saída | Até `openllm.maxOutputTokens` tokens por chamada (padrão 4.096). | `openllm.maxOutputTokens`. |
 | Consulta | 1 chamada com a pergunta + até 8 páginas (cerca de 28.000 caracteres). | Perguntas mais específicas; menos páginas na wiki. |
 | Testar conexão | 1 mensagem curta. | Use com moderação. |
 
@@ -365,10 +368,10 @@ O Axon Wiki não cobra nada e não intermedeia o pagamento: o custo é o do prov
 
 ## Estrutura da wiki gerada
 
-Ao gerar a wiki de `meu-projeto/`, a extensão cria `meu-projeto/axon-wiki/`:
+Ao gerar a wiki de `meu-projeto/`, a extensão cria `meu-projeto/openllm-wiki/`:
 
 ```
-axon-wiki/
+openllm-wiki/
 ├── purpose.md                 # intenção e escopo da wiki (criado na 1ª vez; suas edições são preservadas)
 ├── schema.md                  # regras que qualquer LLM deve seguir para manter a wiki (preservado se você editar)
 ├── raw/
@@ -383,7 +386,7 @@ axon-wiki/
 │   ├── concepts/<slug>.md     # padrões, arquitetura, algoritmos, temas, princípios...
 │   ├── synthesis/<slug>.md    # temas transversais gerados na síntese
 │   └── queries/<slug>.md      # respostas arquivadas com "Salvar na wiki"
-└── .axon/
+└── .openllm/
     ├── state.json             # origem, pasta, domínio, provedor, modelo, último resultado, perguntas sugeridas...
     ├── graph.json             # grafo derivado (nós, arestas, data)
     ├── lint.md                # último relatório de saúde
@@ -396,12 +399,12 @@ axon-wiki/
 - **Wikilinks são validados.** Links gerados pelo modelo para títulos que não existem viram texto simples; apenas títulos existentes continuam clicáveis.
 - **`purpose.md` e `schema.md` são seus.** A extensão cria na primeira vez e preserva se já existirem; edite para orientar o tom e as regras da wiki.
 - **Páginas manuais convivem com as geradas.** Páginas em `queries/` e arquivos manuais não são apagados; páginas geradas em `sources/`, `entities/`, `concepts/` e `synthesis/` são reescritas quando a wiki é reanalisada.
-- **Edição em tempo real.** Um observador de arquivos em `wiki/**/*.md` e `.axon/state.json` (debounce de cerca de 350 ms) recalcula o grafo e atualiza painel e árvore quando você edita uma página por fora.
+- **Edição em tempo real.** Um observador de arquivos em `wiki/**/*.md` e `.openllm/state.json` (debounce de cerca de 350 ms) recalcula o grafo e atualiza painel e árvore quando você edita uma página por fora.
 
 ## Idioma
 
 - A **interface** da extensão está em português do Brasil na v0.1.0 (abas, botões, avisos e relatórios).
-- A configuração `axon.outputLanguage` (`pt-BR`, `en` ou `es`) controla o idioma do **conteúdo gerado**: páginas, resumos, respostas, perguntas sugeridas, `purpose.md` e `schema.md`.
+- A configuração `openllm.outputLanguage` (`pt-BR`, `en` ou `es`) controla o idioma do **conteúdo gerado**: páginas, resumos, respostas, perguntas sugeridas, `purpose.md` e `schema.md`.
 
 ## Atalhos de teclado
 
@@ -409,9 +412,9 @@ A extensão não registra atalhos padrão para não conflitar com os seus. Você
 
 ```json
 [
-  { "key": "ctrl+alt+g", "command": "axon.openGraph" },
-  { "key": "ctrl+alt+q", "command": "axon.ask" },
-  { "key": "ctrl+alt+l", "command": "axon.lint" }
+  { "key": "ctrl+alt+g", "command": "openllm.openGraph" },
+  { "key": "ctrl+alt+q", "command": "openllm.ask" },
+  { "key": "ctrl+alt+l", "command": "openllm.lint" }
 ]
 ```
 
@@ -419,41 +422,42 @@ No campo de pergunta da gaveta "Perguntar à Wiki", `Ctrl+Enter` envia a pergunt
 
 ## Boas práticas com git
 
-- Se a pasta analisada fizer parte de um repositório, adicione `axon-wiki/` ao `.gitignore` quando não quiser versionar a wiki:
+- Se a pasta analisada fizer parte de um repositório, adicione `openllm-wiki/` ao `.gitignore` quando não quiser versionar a wiki:
 
 ```gitignore
-axon-wiki/
+openllm-wiki/
 ```
 
 - Versione a wiki apenas se ela não contiver conteúdo sensível: `raw/sources/` guarda uma cópia textual dos arquivos incluídos.
-- O nome da pasta é configurável em `axon.wikiFolderName` (padrão `axon-wiki`). Se mudar o nome, ajuste o `.gitignore` e o `.vscodeignore` do seu projeto.
+- O nome da pasta é configurável em `openllm.wikiFolderName` (padrão `openllm-wiki`). Se mudar o nome, ajuste o `.gitignore` e o `.vscodeignore` do seu projeto.
 
 ## Solução de problemas
 
 | Sintoma | O que fazer |
 | --- | --- |
-| Quero impedir que um arquivo sensível seja lido | `.env`, chaves privadas e credenciais comuns já são ignorados por padrão. Para outros arquivos, adicione o padrão em `axon.excludeGlobs` antes de gerar. |
+| Quero impedir que um arquivo sensível seja lido | `.env`, chaves privadas e credenciais comuns já são ignorados por padrão. Para outros arquivos, adicione o padrão em `openllm.excludeGlobs` antes de gerar. |
 | "Nenhum modelo do VS Code disponível" ou erro de modelo ao usar `vscode-lm` | Conecte uma extensão que exponha modelos pela Language Model API (por exemplo, Copilot Chat) ou troque para OpenAI-compatível, Anthropic ou Gemini na aba Ajustes. |
 | Erro de autenticação (401/403) | Confira se a chave corresponde ao provedor selecionado, se a URL base e o modelo estão corretos. Reabra Ajustes, cole a chave novamente, salve e teste a conexão. |
 | Erro de limite de uso (429) | O provedor limitou a cota ou a taxa. Aguarde, troque de modelo ou de conta, ou reduza os limites de arquivos e lotes. |
 | "Não foi possível falar com..." ou erro de rede | Verifique a conexão, VPN e firewall. Em servidor local, confirme que Ollama/LM Studio está ligado e que a URL base inclui `/v1` (ex.: `http://localhost:11434/v1`). |
-| O modelo não devolveu JSON válido depois de duas tentativas | Troque para um modelo mais forte, reduza `axon.batchChars` ou diminua `axon.temperature` e tente de novo; os lotes já concluídos ficam em cache. |
-| "Nenhuma wiki encontrada" | Gere a wiki primeiro ou use **Abrir Wiki e Grafo** e escolha a pasta que contém `axon-wiki/.axon/state.json` (ou a própria pasta da wiki). Abrir o projeto no VS Code também permite que a extensão a encontre sozinha. |
-| Gerei na pasta errada ou quero outro nome | A wiki fica sempre dentro da pasta escolhida, no nome de `axon.wikiFolderName`. Apague a pasta gerada e gere de novo na pasta correta. |
+| O modelo não devolveu JSON válido depois de duas tentativas | Troque para um modelo mais forte, reduza `openllm.batchChars` ou diminua `openllm.temperature` e tente de novo; os lotes já concluídos ficam em cache. |
+| "Nenhuma wiki encontrada" | Gere a wiki primeiro ou use **Abrir Wiki e Grafo** e escolha a pasta que contém `openllm-wiki/.openllm/state.json` (ou a própria pasta da wiki). Abrir o projeto no VS Code também permite que a extensão a encontre sozinha. |
+| Gerei na pasta errada ou quero outro nome | A wiki fica sempre dentro da pasta escolhida, no nome de `openllm.wikiFolderName`. Apague a pasta gerada e gere de novo na pasta correta. |
 | Editei uma página e o grafo não mudou | O observador tem debounce de cerca de 350 ms; se necessário, rode **Atualizar Árvore e Grafo**. Links para títulos inexistentes não viram arestas. |
 | Cancelei a geração e a wiki ficou incompleta | As páginas existentes foram preservadas e os lotes concluídos ficaram no cache. Rode **Reanalisar** para concluir sem refazer o que já foi analisado. |
-| Os ícones do Axon Wiki não aparecem na barra de atividades | Verifique se a extensão está habilitada e recarregue a janela do VS Code se necessário. |
+| Os ícones do OpenLLM Wiki não aparecem na barra de atividades | Verifique se a extensão está habilitada e recarregue a janela do VS Code se necessário. |
 | Quero recomeçar tudo com outro modelo | Troque o modelo em Ajustes e use **Regerar tudo** na aba Resultado; o cache é ignorado e todos os lotes são refeitos. |
 
 ## Limitações conhecidas da v0.1.0
 
 - **Só arquivos de texto.** A leitura de PDFs, DOCX, planilhas e imagens não faz parte desta versão (o roadmap prevê extratores opcionais).
+- **Sem aprovação fonte por fonte.** A ingestão analisa os arquivos aceitos na pasta escolhida; use `openllm.excludeGlobs` e os limites de leitura para controlar o conjunto antes de gerar.
 - **Sem busca vetorial ou embeddings.** A consulta usa relevância lexical somada ao grau no grafo, adequada a uma escala moderada (cerca de 100 fontes e centenas de páginas).
 - **Sem comunidades no grafo.** As cores representam o tipo de página; detecção de comunidades (Louvain) está no roadmap.
 - **Sem prévia de custo antes de gerar.** A v0.1.0 inicia a execução assim que a pasta é escolhida; use os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar para controlar o consumo.
-- **Interface fixa em português do Brasil.** Apenas o conteúdo gerado segue `axon.outputLanguage`.
+- **Interface fixa em português do Brasil.** Apenas o conteúdo gerado segue `openllm.outputLanguage`.
 - **Distribuição inicial por `.vsix`.** A publicação no VS Code Marketplace não faz parte da v0.1.0.
-- **A pasta da wiki é tratada como dados.** Páginas geradas são reescritas a cada reanálise; edite `purpose.md`, `schema.md` e páginas manuais/queries se quiser preservar suas mudanças.
+- **Páginas editáveis são protegidas.** `schema.md` e `purpose.md` só passam a orientar a IA quando editados, com limite de 12 KiB cada. Páginas geradas intactas podem ser atualizadas; páginas alteradas manualmente ou antigas sem marcador são preservadas e sinalizadas. `wiki/log.md` mantém o histórico e páginas de perguntas arquivadas não são removidas pela ingestão.
 - **Conteúdo de IA merece revisão.** Resumos, relações, riscos e respostas podem conter imprecisões; as fontes e os links ajudam a conferir.
 
 ## Desenvolvimento e testes
@@ -482,7 +486,7 @@ python scripts/preview/shoot.py    # regera as capturas de media/screenshots/
 Estrutura do repositório:
 
 ```
-axon-wiki/
+openllm-wiki/
 ├── src/                     # extensão: extension, panel, tree, config, llm/, pipeline/, webview-src/, util/
 ├── media/                   # ícone, ícone da barra lateral, webview.js/css gerados e screenshots
 ├── test/                    # fixtures, helpers e testes unitários/de contrato (node:test)
@@ -515,10 +519,10 @@ Documentação para quem quer entender ou contribuir está em [`docs/`](docs/REA
 - **Licença:** [MIT](LICENSE). Use, modifique e distribua com os créditos.
 - **Inspiração:** o padrão *LLM Wiki* de [Andrej Karpathy](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) e o Graph View do [Obsidian](https://obsidian.md/).
 - **Tecnologia:** TypeScript, esbuild, markdown-it, yaml, d3-force e a API de extensões do VS Code.
-- **Marca:** Axon Wiki é um produto Cérebro Studio.
+- **Marca:** OpenLLM Wiki foi construído pelo Cérebro Studio.
 
 ---
 
 <p align="center">
-  <sub>Feito com cuidado por <strong>Gomes-desenv</strong> · Axon Wiki · um produto Cérebro Studio</sub>
+  <sub>Feito por <strong>Gomes</strong> · OpenLLM Wiki · construído pelo Cérebro Studio</sub>
 </p>

@@ -57,7 +57,7 @@ export class FakeLlmProvider implements LlmProvider {
 
   constructor(options: FakeProviderOptions = {}) {
     this.id = options.id ?? 'openai';
-    this.model = options.model ?? 'axon-fake-model';
+    this.model = options.model ?? 'openllm-fake-model';
     this.script = [...(options.script ?? [])];
     this.delayMs = options.delayMs ?? 0;
     this.stream = options.stream ?? false;

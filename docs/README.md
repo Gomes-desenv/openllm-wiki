@@ -1,14 +1,14 @@
-# Documentação do Axon Wiki
+# Documentação do OpenLLM Wiki
 
 <p>
-  <img src="https://img.shields.io/badge/Axon%20Wiki-v0.1.0-38bdf8?style=flat-square" alt="Axon Wiki v0.1.0" />
+  <img src="https://img.shields.io/badge/OpenLLM%20Wiki-v0.1.0-38bdf8?style=flat-square" alt="OpenLLM Wiki v0.1.0" />
   <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square" alt="Licença MIT" />
   <img src="https://img.shields.io/badge/idioma-pt--BR-8b5cf6?style=flat-square" alt="Idioma pt-BR" />
 </p>
 
 > **Voltar ao início:** [README principal](../README.md)
 
-Esta pasta reúne o estudo de base, a arquitetura vinculante, o plano e o runbook de testes e os documentos de revisão do **Axon Wiki — LLM Wiki & Grafo** (extensão `cerebro-studio.axon-wiki` para VS Code).
+Esta pasta reúne o estudo de base, a arquitetura vinculante, o plano e o runbook de testes e os documentos de revisão do **OpenLLM Wiki** (extensão `cerebro-studio.openllm-wiki` para VS Code).
 
 ## Mapa da documentação
 
@@ -40,5 +40,5 @@ Esta pasta reúne o estudo de base, a arquitetura vinculante, o plano e o runboo
 ---
 
 <p align="center">
-  <sub>Axon Wiki · um produto <strong>Cérebro Studio</strong> · feito com cuidado por <strong>Gomes-desenv</strong></sub>
+  <sub>OpenLLM Wiki · construído pelo <strong>Cérebro Studio</strong> · feito por <strong>Gomes</strong></sub>
 </p>

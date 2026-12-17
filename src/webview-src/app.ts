@@ -1,5 +1,5 @@
 /**
- * Aplicativo da interface do Axon Wiki (webview).
+ * Aplicativo da interface do OpenLLM Wiki (webview).
  *
  * Shell persistente com barra superior, abas (Wiki, Grafo, Resultado, Ajustes),
  * onboarding quando não há wiki, leitor Markdown com backlinks e busca, gaveta de
@@ -41,7 +41,7 @@ import {
   TYPE_LABELS,
   typeLabel
 } from './graph';
-import { axonMark, icon, type IconName } from './icons';
+import { openllmMark, icon, type IconName } from './icons';
 import { renderMarkdown, slugifyHeading } from './markdown';
 
 /* -------------------------------------------------------------------------- */
@@ -366,10 +366,10 @@ function getFocusable(container: HTMLElement): HTMLElement[] {
 const MODAL_BACKDROP_ACTIONS = new Set(['ask-backdrop', 'lint-backdrop', 'result-backdrop']);
 
 /* -------------------------------------------------------------------------- */
-/*                                  AxonApp                                   */
+/*                                  OpenLlmApp                                   */
 /* -------------------------------------------------------------------------- */
 
-export class AxonApp {
+export class OpenLlmApp {
   private readonly root: HTMLElement;
   private readonly appEl: HTMLElement;
   private readonly splashEl: HTMLElement;
@@ -400,6 +400,7 @@ export class AxonApp {
   private pendingHeading: string | null = null;
   private lastResultStatusKey = '';
   private pendingPageRequest: string | null = null;
+  private wikiLibraryQuery = '';
 
   private askReturnFocus: HTMLElement | null = null;
   private lintReturnFocus: HTMLElement | null = null;
@@ -427,7 +428,7 @@ export class AxonApp {
     return `
       <div class="app" id="app" hidden>
         <header class="topbar" id="topbar"></header>
-        <nav class="tabbar" id="tabbar" role="tablist" aria-label="Seções do Axon Wiki" hidden></nav>
+        <nav class="tabbar" id="tabbar" role="tablist" aria-label="Seções do OpenLLM Wiki" hidden></nav>
         <main class="views" id="views">
           <div class="onboarding" id="onboarding" hidden></div>
           <section class="view view-wiki" id="view-wiki" role="tabpanel" aria-labelledby="tab-wiki" hidden>
@@ -457,8 +458,8 @@ export class AxonApp {
       </div>
       <div class="splash" id="splash" role="status" aria-live="polite">
         <div class="splash-inner">
-          ${axonMark(64)}
-          <span class="splash-brand">AXON <em>WIKI</em></span>
+          ${openllmMark(64)}
+          <span class="splash-brand">OPENLLM <em>WIKI</em></span>
           <span class="splash-text">Carregando sua wiki…</span>
         </div>
       </div>`;
@@ -487,10 +488,10 @@ export class AxonApp {
 
   private buildStaticShell(): void {
     this.topbarEl.innerHTML = `
-      <div class="brand" aria-label="Axon Wiki">
-        ${axonMark(32)}
+      <div class="brand" aria-label="OpenLLM Wiki">
+        ${openllmMark(32)}
         <div class="brand-text">
-          <span class="brand-name">AXON <em>WIKI</em></span>
+          <span class="brand-name">OPENLLM <em>WIKI</em></span>
           <span class="brand-sub">LLM Wiki &amp; Grafo</span>
         </div>
       </div>
@@ -529,6 +530,9 @@ export class AxonApp {
       const form = e.target as HTMLElement | null;
       if (form && form.id === 'ask-form') {
         this.submitAsk();
+      } else if (form && form.id === 'wiki-ask-form') {
+        const input = form.querySelector<HTMLInputElement>('#wiki-ask-input');
+        this.openAsk(input?.value || '');
       }
     });
     this.root.addEventListener('keydown', (e) => this.onRootKeyDown(e));
@@ -676,6 +680,26 @@ export class AxonApp {
         }
         break;
       }
+      case 'refresh-wiki-library':
+        postToExtension({ type: 'refreshWikiLibrary' });
+        break;
+      case 'remove-library-item': {
+        const kbPath = actionEl.dataset.kbPath || '';
+        if (kbPath) {
+          postToExtension({ type: 'removeWikiLibraryItem', kbPath });
+        }
+        break;
+      }
+      case 'clear-wiki-library-search': {
+        this.wikiLibraryQuery = '';
+        const search = this.viewWikisEl.querySelector<HTMLInputElement>('#wiki-library-search');
+        if (search) {
+          search.value = '';
+        }
+        this.updateWikiLibraryResults();
+        search?.focus({ preventScroll: true });
+        break;
+      }
       case 'browse-output-root':
         postToExtension({ type: 'chooseOutputRoot' });
         break;
@@ -754,7 +778,7 @@ export class AxonApp {
         this.closeLint();
         break;
       case 'lint-open-report':
-        postToExtension({ type: 'openInEditor', path: '.axon/lint.md' });
+        postToExtension({ type: 'openInEditor', path: '.openllm/lint.md' });
         break;
       case 'lint-suggestion': {
         const q = actionEl.dataset.question || '';
@@ -822,11 +846,23 @@ export class AxonApp {
       this.updateWikiPageList();
       return;
     }
+    if (target.id === 'wiki-library-search') {
+      this.wikiLibraryQuery = (target as HTMLInputElement).value || '';
+      this.updateWikiLibraryResults();
+      return;
+    }
     if (target.id === 'ask-input') {
       this.state.ask.question = (target as HTMLTextAreaElement).value || '';
       const submit = this.root.querySelector('#ask-submit') as HTMLButtonElement | null;
       if (submit) {
         submit.disabled = this.state.ask.loading || this.state.ask.question.trim().length === 0;
+      }
+      return;
+    }
+    if (target.id === 'wiki-ask-input') {
+      const submit = this.root.querySelector<HTMLButtonElement>('#wiki-ask-submit');
+      if (submit) {
+        submit.disabled = (target as HTMLInputElement).value.trim().length === 0;
       }
       return;
     }
@@ -1274,6 +1310,8 @@ export class AxonApp {
     this.state.queue = Array.isArray(queue) ? queue : [];
     if (this.state.currentTab === 'result') {
       this.renderResult();
+    } else if (this.state.currentTab === 'wikis') {
+      this.renderWikis();
     }
   }
 
@@ -1673,16 +1711,21 @@ export class AxonApp {
 
   /* -------------------------------- Onboarding ----------------------------- */
 
+  private ingestionDisclosureHtml(): string {
+    return `<div class="warn-box ingestion-disclosure" role="note">${icon('info', 16)}<div><strong>Antes de gerar ou reanalisar</strong><p>A extensão lê arquivos de texto e guarda retratos em <code>raw/</code>. O conteúdo incluído e as orientações <code>schema.md</code>/<code>purpose.md</code> podem ser enviados ao provedor configurado; o cache pode evitar chamadas. Segredos comuns são excluídos, mas revise a pasta e as regras de exclusão. Os arquivos originais não são alterados nem executados.</p></div></div>`;
+  }
+
   private renderOnboarding(): void {
     this.onboardingEl.innerHTML = `
       <div class="onboarding-wrap">
         <div class="onboarding-glow" aria-hidden="true"></div>
         <section class="onboarding-card" aria-labelledby="onboarding-title">
           <div class="onboarding-hero">
-            <div class="hero-mark">${axonMark(78)}</div>
+            <div class="hero-mark">${openllmMark(78)}</div>
             <span class="eyebrow">LLM Wiki para VS Code</span>
             <h1 id="onboarding-title">Sua pasta vira uma <span class="grad-text">wiki viva</span>.</h1>
-            <p class="hero-sub">O Axon lê os arquivos da pasta que você escolher, compila o conhecimento em páginas Markdown interligadas por IA e abre um grafo de conexões no estilo Obsidian. Tudo fica no seu computador, com o modelo que você já usa.</p>
+            <p class="hero-sub">O OpenLLM lê os arquivos da pasta que você escolher, compila o conhecimento em páginas Markdown interligadas por IA e abre um grafo de conexões no estilo Obsidian.</p>
+            ${this.ingestionDisclosureHtml()}
             <div class="hero-actions">
               <button type="button" class="btn btn-primary btn-lg" data-action="generate-wiki">${icon('sparkle', 18)}<span>Gerar Wiki da Pasta</span></button>
               <button type="button" class="btn btn-ghost btn-lg" data-action="show-wikis">${icon('folder', 17)}<span>Ver wikis geradas</span></button>
@@ -1694,7 +1737,7 @@ export class AxonApp {
               <span class="step-num">01</span>
               <span class="step-icon">${icon('folder', 20)}</span>
               <h3>Escolha uma pasta</h3>
-              <p>Um sistema em código, documentos ou qualquer coleção de arquivos. O Axon detecta o tipo de conteúdo e adapta a análise.</p>
+              <p>Um sistema em código, documentos ou qualquer coleção de arquivos. O OpenLLM detecta o tipo de conteúdo e adapta a análise.</p>
             </article>
             <article class="step-card">
               <span class="step-num">02</span>
@@ -1711,7 +1754,7 @@ export class AxonApp {
           </div>
           <footer class="onboarding-foot">
             <span>Inspirado no padrão LLM Wiki de Andrej Karpathy · arquivos Markdown locais</span>
-            <span class="signature">Um produto Cérebro Studio</span>
+            <span class="signature">Construído pelo Cérebro Studio</span>
           </footer>
         </section>
       </div>`;
@@ -1868,6 +1911,20 @@ export class AxonApp {
     }
     const sources = page.sources || [];
     const words = page.wordCount || 0;
+    const wikiAskLauncher = `
+      <form class="wiki-ask-launcher" id="wiki-ask-form" aria-label="Perguntar sobre esta wiki">
+        <div class="wiki-ask-copy">
+          <span class="wiki-ask-icon">${icon('chat', 17)}</span>
+          <div>
+            <label for="wiki-ask-input">Pergunte à sua wiki</label>
+            <p id="wiki-ask-hint">Respostas com links para as páginas usadas como fonte.</p>
+          </div>
+        </div>
+        <div class="wiki-ask-controls">
+          <input id="wiki-ask-input" type="text" aria-describedby="wiki-ask-hint" placeholder="Ex.: Como os módulos se conectam?" autocomplete="off">
+          <button type="submit" class="btn btn-primary btn-sm" id="wiki-ask-submit" disabled>${icon('send', 14)}<span>Perguntar</span></button>
+        </div>
+      </form>`;
 
     const backlinksHtml = backlinks.length
       ? `<div class="backlink-grid">${backlinks
@@ -1885,6 +1942,7 @@ export class AxonApp {
     const body = page.body || '';
     this.wikiMainEl.innerHTML = `
       <article class="page-article">
+        ${wikiAskLauncher}
         <header class="page-head">
           <div class="page-kicker">
             <span class="type-badge" style="--badge:${color}"><span class="dot"></span>${esc(label)}</span>
@@ -2196,23 +2254,121 @@ export class AxonApp {
     return map[stage] ?? 0;
   }
 
+  private filteredWikiLibraryItems(): WikiLibraryItem[] {
+    const query = normalize(this.wikiLibraryQuery).trim();
+    const terms = query.split(/\s+/).filter(Boolean);
+    return this.state.library
+      .filter((item) => {
+        const searchable = normalize([
+          item.name,
+          item.sourceFolderName,
+          item.sourceRoot,
+          item.kbPath,
+          domainLabel(item.domain)
+        ].join(' '));
+        return terms.every((term) => searchable.includes(term));
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+  }
+
+  private wikiLibraryCardsHtml(): string {
+    const items = this.filteredWikiLibraryItems();
+    if (items.length === 0) {
+      return this.state.library.length === 0
+        ? `<div class="wiki-library-empty">${icon('folder', 24)}<h3>Nenhuma wiki gerada ainda</h3><p>Escolha uma pasta para gerar a primeira wiki.</p></div>`
+        : `<div class="wiki-library-empty">${icon('search', 24)}<h3>Nenhuma wiki corresponde à busca</h3><p>Tente outro nome de projeto, caminho ou tipo.</p><button type="button" class="btn btn-ghost btn-sm" data-action="clear-wiki-library-search">${icon('close', 14)}<span>Limpar busca</span></button></div>`;
+    }
+    return items.map((item) => {
+          const itemPath = item.kbPath.replace(/\\/g, '/').toLowerCase();
+          const jobs = this.state.queue.filter((job) => job.kbPath.replace(/\\/g, '/').toLowerCase() === itemPath);
+          const activity = jobs.slice().reverse().find((job) => job.status === 'running')
+            || jobs.slice().reverse().find((job) => job.status === 'queued')
+            || jobs[jobs.length - 1];
+          const activityState = activity?.status || 'idle';
+              const availability = item.availability || 'unknown';
+              const missing = availability === 'missing' || availability === 'invalid' || availability === 'unavailable';
+              const visibleState = missing ? availability : availability === 'unknown' ? 'unknown' : activityState;
+          const statusText: Record<string, string> = {
+            idle: 'Disponível',
+            queued: 'Na fila',
+            running: 'Gerando',
+            done: 'Concluída',
+            error: 'Falhou',
+                cancelled: 'Cancelada',
+                missing: 'Pasta ausente',
+                invalid: 'Wiki inválida',
+                unavailable: 'Sem acesso',
+                unknown: 'Verificando'
+          };
+          const progress = Math.max(0, Math.min(100, Math.round(activity?.percent || 0)));
+              const availabilityMessage: Record<string, string> = {
+                missing: 'A pasta foi movida ou não existe mais.',
+                invalid: 'A pasta existe, mas não contém uma wiki válida.',
+                unavailable: 'Não foi possível verificar as permissões desta pasta.',
+                unknown: 'Atualize a lista para verificar a pasta.'
+              };
+              const activityHtml = missing || availability === 'unknown'
+                ? `<p class="wiki-library-activity-copy is-error">${availabilityMessage[availability]}</p>`
+                : activityState === 'running'
+            ? `<div class="wiki-library-progress">
+                 <div class="wiki-library-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}" aria-label="Progresso da geração de ${esc(item.name)}"><span style="width:${progress}%"></span></div>
+                 <span>${progress}%</span>
+               </div><p class="wiki-library-activity-copy">${esc(activity?.stageLabel || activity?.message || 'Gerando wiki')}</p>`
+            : activityState === 'queued'
+              ? `<p class="wiki-library-activity-copy">${esc(activity?.message || 'Aguardando na fila de geração')}</p>`
+              : activityState === 'error'
+                ? `<p class="wiki-library-activity-copy is-error" title="${esc(activity?.error || activity?.message || '')}">${esc(activity?.error || activity?.message || 'A geração falhou')}</p>`
+                : `<p class="wiki-library-activity-copy">${activityState === 'done' ? 'Última geração concluída' : activityState === 'cancelled' ? 'Última geração cancelada' : `Atualizada em ${esc(formatDateShort(item.updatedAt))}`}</p>`;
+          return `
+            <article class="wiki-library-card">
+              <div class="wiki-library-icon">${icon('book', 18)}</div>
+              <div class="wiki-library-main">
+                <div class="wiki-library-title-row">
+                  <h3>${esc(item.name)}</h3>
+                  <span class="wiki-library-status is-${visibleState}"><span class="wiki-library-status-dot"></span>${statusText[visibleState]}</span>
+                </div>
+                <p>${esc(item.sourceFolderName)} · ${formatNumber(item.pageCount)} ${item.pageCount === 1 ? 'página' : 'páginas'} · ${esc(domainLabel(item.domain))}</p>
+                <code title="${esc(item.kbPath)}">${esc(item.kbPath)}</code>
+                <div class="wiki-library-activity">${activityHtml}</div>
+              </div>
+              <div class="wiki-library-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-action="open-library-item" data-kb-path="${esc(item.kbPath)}" ${item.availability && item.availability !== 'available' ? 'disabled' : ''}>${icon('book', 14)}<span>Abrir wiki</span></button>
+                <button type="button" class="icon-btn" data-action="open-library-folder" data-kb-path="${esc(item.kbPath)}" aria-label="Abrir pasta de ${esc(item.name)}" title="Mostrar pasta no Explorador de Arquivos" ${item.availability === 'missing' ? 'disabled' : ''}>${icon('folder', 15)}</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="remove-library-item" data-kb-path="${esc(item.kbPath)}" title="Remove somente esta referência; os arquivos da wiki permanecem intactos">${icon('close', 13)}<span>Remover da lista</span></button>
+              </div>
+            </article>`;
+        }).join('');
+  }
+
+  private updateWikiLibraryResults(): void {
+    const list = this.viewWikisEl.querySelector<HTMLElement>('#wiki-library-list');
+    if (list) {
+      list.innerHTML = this.wikiLibraryCardsHtml();
+    }
+    const count = this.viewWikisEl.querySelector<HTMLElement>('#wiki-library-results');
+    if (count) {
+      const visible = this.filteredWikiLibraryItems().length;
+      const total = this.state.library.length;
+      count.textContent = this.wikiLibraryQuery.trim()
+        ? `Exibindo ${formatNumber(visible)} de ${formatNumber(total)} wikis`
+        : `${formatNumber(total)} ${total === 1 ? 'wiki disponível' : 'wikis disponíveis'}`;
+    }
+    const clear = this.viewWikisEl.querySelector<HTMLButtonElement>('#wiki-library-clear');
+    if (clear) {
+      clear.hidden = !this.wikiLibraryQuery;
+    }
+  }
+
   private renderWikis(): void {
-    const items = this.state.library.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
-    const cards = items.length
-      ? items.map((item) => `
-          <article class="wiki-library-card">
-            <div class="wiki-library-icon">${icon('book', 18)}</div>
-            <div class="wiki-library-main">
-              <h3>${esc(item.name)}</h3>
-              <p>${esc(item.sourceFolderName)} · ${formatNumber(item.pageCount)} páginas</p>
-              <code>${esc(item.kbPath)}</code>
-            </div>
-            <div class="wiki-library-actions">
-              <button type="button" class="btn btn-ghost btn-sm" data-action="open-library-item" data-kb-path="${esc(item.kbPath)}">${icon('book', 14)}<span>Abrir wiki</span></button>
-              <button type="button" class="icon-btn" data-action="open-library-folder" data-kb-path="${esc(item.kbPath)}" aria-label="Abrir pasta de ${esc(item.name)}" title="Mostrar pasta no Explorador de Arquivos">${icon('folder', 15)}</button>
-            </div>
-          </article>`).join('')
-      : `<div class="wiki-library-empty">${icon('folder', 24)}<h3>Nenhuma wiki gerada ainda</h3><p>Escolha uma pasta para gerar a primeira wiki.</p></div>`;
+    const items = this.state.library;
+    const runningCount = this.state.queue.filter((item) => item.status === 'running').length;
+    const queuedCount = this.state.queue.filter((item) => item.status === 'queued').length;
+    const totalPages = items.reduce((total, item) => total + Math.max(0, item.pageCount), 0);
+    const previousScroller = this.viewWikisEl.querySelector('.settings-scroll') as HTMLElement | null;
+    const previousScrollTop = previousScroller?.scrollTop ?? 0;
+    const searchWasFocused = document.activeElement?.id === 'wiki-library-search';
+    const selectionStart = searchWasFocused ? (document.activeElement as HTMLInputElement).selectionStart : null;
+    const selectionEnd = searchWasFocused ? (document.activeElement as HTMLInputElement).selectionEnd : null;
     this.viewWikisEl.innerHTML = `
       <div class="settings-scroll">
         <div class="settings-head">
@@ -2220,8 +2376,36 @@ export class AxonApp {
           <h1>Wikis geradas</h1>
           <p class="settings-sub">Todas as wikis encontradas e abertas neste VS Code ficam disponíveis aqui.</p>
         </div>
-        <section class="wiki-library-list" aria-label="Lista de wikis">${cards}</section>
+        <div class="wiki-library-toolbar">
+          <div class="wiki-library-search">
+            <label class="sr-only" for="wiki-library-search">Buscar wikis por projeto, caminho ou tipo</label>
+            <span class="search-icon">${icon('search', 14)}</span>
+            <input id="wiki-library-search" type="search" value="${esc(this.wikiLibraryQuery)}" placeholder="Buscar por projeto, caminho ou tipo..." autocomplete="off">
+            <button type="button" class="search-clear" id="wiki-library-clear" data-action="clear-wiki-library-search" aria-label="Limpar busca de wikis" title="Limpar busca" ${this.wikiLibraryQuery ? '' : 'hidden'}>${icon('close', 13)}</button>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="refresh-wiki-library" title="Procurar wikis novas sem alterar as existentes">${icon('refresh', 14)}<span>Atualizar lista</span></button>
+        </div>
+        <p class="wiki-library-results" id="wiki-library-results" aria-live="polite"></p>
+        <section class="wiki-library-overview" aria-label="Resumo da biblioteca">
+          <div class="wiki-library-stat"><span class="mini-label">Wikis</span><strong>${formatNumber(items.length)}</strong></div>
+          <div class="wiki-library-stat"><span class="mini-label">Páginas</span><strong>${formatNumber(totalPages)}</strong></div>
+          <div class="wiki-library-stat"><span class="mini-label">Em andamento</span><strong>${formatNumber(runningCount)}</strong></div>
+          <div class="wiki-library-stat"><span class="mini-label">Na fila</span><strong>${formatNumber(queuedCount)}</strong></div>
+        </section>
+        <section class="wiki-library-list" id="wiki-library-list" aria-label="Lista de wikis">${this.wikiLibraryCardsHtml()}</section>
       </div>`;
+    const scroller = this.viewWikisEl.querySelector('.settings-scroll') as HTMLElement | null;
+    if (scroller) {
+      scroller.scrollTop = previousScrollTop;
+    }
+    if (searchWasFocused) {
+      const search = this.viewWikisEl.querySelector<HTMLInputElement>('#wiki-library-search');
+      search?.focus({ preventScroll: true });
+      if (search && selectionStart !== null && selectionEnd !== null) {
+        search.setSelectionRange(selectionStart, selectionEnd);
+      }
+    }
+    this.updateWikiLibraryResults();
   }
 
   private renderResult(): void {
@@ -2503,6 +2687,7 @@ export class AxonApp {
             ? `<div class="warn-box">${icon('info', 16)}<div><strong>Limites e avisos desta execução</strong><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div></div>`
             : ''
         }
+        ${this.ingestionDisclosureHtml()}
         <div class="result-footer">
           <div class="result-footer-actions">
             <button type="button" class="btn btn-ghost btn-sm" data-action="retry-run">${icon('refresh', 14)}<span>Reanalisar (incremental)</span></button>
@@ -2526,6 +2711,7 @@ export class AxonApp {
               ? `<button type="button" class="btn btn-primary" data-action="retry-run">${icon('play', 15)}<span>Reanalisar pasta</span></button>`
               : `<button type="button" class="btn btn-primary" data-action="generate-wiki">${icon('sparkle', 16)}<span>Gerar Wiki da Pasta</span></button>`
           }
+          ${this.ingestionDisclosureHtml()}
         </div>
       </div>`;
   }
@@ -2547,6 +2733,7 @@ export class AxonApp {
             </ul>
             <p class="muted">Nada da sua pasta original foi alterado. Os lotes já analisados permanecem no cache para a próxima tentativa.</p>
           </div>
+          ${this.ingestionDisclosureHtml()}
           <div class="state-actions">
             <button type="button" class="btn btn-primary" data-action="retry-run">${icon('refresh', 15)}<span>Tentar novamente</span></button>
             <button type="button" class="btn btn-ghost" data-action="open-settings">${icon('settings', 15)}<span>Configurar modelo</span></button>
@@ -2563,6 +2750,7 @@ export class AxonApp {
           <span class="eyebrow">Execução interrompida</span>
           <h1>Execução cancelada</h1>
           <p class="state-hero-msg">Nada foi perdido: os lotes já analisados ficaram guardados no cache e a wiki existente continua intacta.</p>
+          ${this.ingestionDisclosureHtml()}
           <div class="state-actions">
             <button type="button" class="btn btn-primary" data-action="retry-run">${icon('play', 15)}<span>Retomar análise</span></button>
           </div>
@@ -2725,7 +2913,7 @@ export class AxonApp {
             }
           </div>
           <footer class="modal-foot">
-            <button type="button" class="btn btn-ghost btn-sm" data-action="lint-open-report">${icon('file', 14)}<span>Abrir relatório (.axon/lint.md)</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="lint-open-report">${icon('file', 14)}<span>Abrir relatório (.openllm/lint.md)</span></button>
             <button type="button" class="btn btn-primary btn-sm" data-action="lint-close">${icon('check', 14)}<span>Fechar</span></button>
           </footer>
         </section>
@@ -2790,7 +2978,7 @@ export class AxonApp {
         <div class="settings-head">
           ${!hasKb ? `<button type="button" class="btn btn-ghost btn-sm settings-back" data-action="back-onboarding">${icon('arrow-left', 14)}<span>Voltar</span></button>` : ''}
           <span class="eyebrow">Configurações</span>
-          <h1>Ajustes do Axon Wiki</h1>
+          <h1>Ajustes do OpenLLM Wiki</h1>
           <p class="settings-sub">Escolha qual modelo de IA vai compilar suas wikis. As chaves ficam no cofre seguro do VS Code (SecretStorage) e nunca são gravadas nos arquivos do projeto.</p>
         </div>
 
@@ -2842,13 +3030,13 @@ export class AxonApp {
           <div class="form-grid two">
             <div class="form-field">
               <label for="set-wiki-folder">Nome da pasta da wiki</label>
-              <input id="set-wiki-folder" data-setting="wikiFolderName" type="text" value="${esc(draft.wikiFolderName)}" placeholder="axon-wiki" autocomplete="off" spellcheck="false">
+              <input id="set-wiki-folder" data-setting="wikiFolderName" type="text" value="${esc(draft.wikiFolderName)}" placeholder="openllm-wiki" autocomplete="off" spellcheck="false">
               <p class="field-hint">Nome usado dentro de cada projeto ou dentro da pasta central.</p>
             </div>
             <div class="form-field">
               <label for="set-output-root">Pasta central das wikis</label>
               <div class="field-action-row">
-                <input id="set-output-root" data-setting="outputRoot" type="text" value="${esc(draft.outputRoot)}" placeholder="Ex.: C:\\Usuarios\\Nome\\Documentos\\Axon Wiki" autocomplete="off" spellcheck="false">
+                <input id="set-output-root" data-setting="outputRoot" type="text" value="${esc(draft.outputRoot)}" placeholder="Ex.: C:\\Usuarios\\Nome\\Documentos\\OpenLLM Wiki" autocomplete="off" spellcheck="false">
                 <button type="button" class="btn btn-ghost" data-action="browse-output-root" aria-label="Escolher pasta central das wikis">${icon('folder', 14)}<span>Escolher</span></button>
               </div>
               <p class="field-hint">Deixe vazio para criar a wiki dentro da pasta analisada.</p>
@@ -2859,14 +3047,14 @@ export class AxonApp {
 
         <section class="settings-card about-card" aria-labelledby="set-about-title">
           <div class="about-row">
-            ${axonMark(40)}
+            ${openllmMark(40)}
             <div>
-              <h2 id="set-about-title">Axon Wiki <span class="version-pill">v${esc(this.state.extensionVersion || '0.1.0')}</span></h2>
+              <h2 id="set-about-title">OpenLLM Wiki <span class="version-pill">v${esc(this.state.extensionVersion || '0.1.0')}</span></h2>
               <p>Uma implementação do padrão LLM Wiki de Andrej Karpathy para VS Code: sua pasta vira uma wiki viva em Markdown, com leitor integrado e grafo de conexões.</p>
             </div>
           </div>
           <div class="about-foot">
-            <span class="signature">Um produto Cérebro Studio</span>
+            <span class="signature">Construído pelo Cérebro Studio</span>
             <span class="muted">Fontes em Markdown · grafo local · seus dados ficam com você</span>
           </div>
         </section>

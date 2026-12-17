@@ -608,7 +608,7 @@ export function createMemento(initial: Record<string, unknown> = {}) {
 
 /** ExtensionContext falsa para testar activate(context) sem o VS Code. */
 export function createFakeContext(options: { secrets?: Record<string, string>; workspaceState?: Record<string, unknown>; globalState?: Record<string, unknown> } = {}) {
-  const base = Uri.file('/tmp/axon-extension');
+  const base = Uri.file('/tmp/openllm-extension');
   const subscriptions: { dispose(): void }[] = [];
   return {
     subscriptions,
@@ -617,10 +617,10 @@ export function createFakeContext(options: { secrets?: Record<string, string>; w
     globalState: createMemento(options.globalState),
     extensionUri: base,
     extensionPath: base.fsPath,
-    globalStorageUri: Uri.file('/tmp/axon-global-storage'),
-    storageUri: Uri.file('/tmp/axon-workspace-storage'),
+    globalStorageUri: Uri.file('/tmp/openllm-global-storage'),
+    storageUri: Uri.file('/tmp/openllm-workspace-storage'),
     extensionMode: 3,
-    extension: { id: 'cerebro-studio.axon-wiki', packageJSON: {} }
+    extension: { id: 'cerebro-studio.openllm-wiki', packageJSON: {} }
   };
 }
 

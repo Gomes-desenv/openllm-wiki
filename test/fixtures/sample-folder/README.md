@@ -1,6 +1,6 @@
 # Nota Fiscal Fácil
 
-Sistema de exemplo usado nos testes do Axon Wiki. Emite, armazena e consulta notas fiscais de serviço para pequenos prestadores.
+Sistema de exemplo usado nos testes do OpenLLM Wiki. Emite, armazena e consulta notas fiscais de serviço para pequenos prestadores.
 
 ## Como funciona
 

@@ -1,5 +1,5 @@
 /**
- * Tipos compartilhados do Axon Wiki.
+ * Tipos compartilhados do OpenLLM Wiki.
  *
  * Este arquivo é a fonte única de verdade para os contratos entre:
  * extensão (Node), pipeline de ingestão, provedores de IA e webview (browser).
@@ -71,7 +71,7 @@ export interface GraphData {
 }
 
 export interface KbInfo {
-  /** Caminho absoluto da pasta da wiki (ex.: <pasta-selecionada>/axon-wiki). */
+  /** Caminho absoluto da pasta da wiki (ex.: <pasta-selecionada>/openllm-wiki). */
   kbPath: string;
   /** Nome amigável da base (nome da pasta da wiki). */
   name: string;
@@ -92,6 +92,7 @@ export interface WikiLibraryItem {
   domain: DomainKind;
   updatedAt: string;
   pageCount: number;
+  availability?: 'available' | 'missing' | 'invalid' | 'unavailable';
 }
 
 export interface GenerationQueueItem {
@@ -235,7 +236,7 @@ export interface SaveSettingsRequest {
 }
 
 export interface ProviderModel {
-  /** Valor a gravar em axon.vscodeModel ou no campo de modelo do provedor. */
+  /** Valor a gravar em openllm.vscodeModel ou no campo de modelo do provedor. */
   id: string;
   label: string;
   details?: string;
@@ -619,6 +620,8 @@ export type WebviewToExt =
   | { type: 'openTab'; tab: PanelTab }
   | { type: 'openWikiLibraryItem'; kbPath: string }
   | { type: 'openWikiLibraryFolder'; kbPath: string }
+  | { type: 'removeWikiLibraryItem'; kbPath: string }
+  | { type: 'refreshWikiLibrary' }
   | { type: 'openInEditor'; path?: string }
   | { type: 'chooseOutputRoot' }
   | { type: 'openKbFolder' }

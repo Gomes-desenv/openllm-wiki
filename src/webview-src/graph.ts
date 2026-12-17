@@ -1,5 +1,5 @@
 /**
- * Graph View do Axon Wiki — inspirado no Graph View do Obsidian.
+ * Graph View do OpenLLM Wiki — inspirado no Graph View do Obsidian.
  *
  * Canvas 2D + d3-force. Recursos:
  *  - nós coloridos por tipo, tamanho por grau, rótulos com limiar de esmaecimento;

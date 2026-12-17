@@ -22,7 +22,7 @@ const REPORT_PATH = join(REPO_ROOT, 'out-test', 'integration-report.json');
 const VSCODE_UPDATE_MUTEX = /currently being updated|vscode-updating/i;
 
 function parseArgs(argv) {
-  const opts = { only: '', timeoutMs: Number(process.env.AXON_IT_TIMEOUT_MS ?? 300_000), keep: false, skipBuild: false, verbose: false };
+  const opts = { only: '', timeoutMs: Number(process.env.OPENLLM_IT_TIMEOUT_MS ?? 300_000), keep: false, skipBuild: false, verbose: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--keep') opts.keep = true;
@@ -43,10 +43,10 @@ function parseArgs(argv) {
   return opts;
 }
 
-/** Localiza o executável do VS Code instalado. AXON_VSCODE_EXE tem prioridade. */
+/** Localiza o executável do VS Code instalado. OPENLLM_VSCODE_EXE tem prioridade. */
 function findVsCodeExe() {
   const candidates = [];
-  if (process.env.AXON_VSCODE_EXE) candidates.push(process.env.AXON_VSCODE_EXE);
+  if (process.env.OPENLLM_VSCODE_EXE) candidates.push(process.env.OPENLLM_VSCODE_EXE);
   if (process.platform === 'win32') {
     const local = process.env.LOCALAPPDATA ?? '';
     const programFiles = process.env.ProgramFiles ?? 'C:/Program Files';
@@ -124,7 +124,7 @@ function scanExthostLogs(userDataDir) {
       continue;
     }
     for (const line of text.split(/\r?\n/)) {
-      if (/\baxon\b/i.test(line) && /(error|exception|unhandled|rejei|failed|falh)/i.test(line)) {
+      if (/\bopenllm\b/i.test(line) && /(error|exception|unhandled|rejei|failed|falh)/i.test(line)) {
         hits.push(line.trim().slice(0, 300));
         if (hits.length >= 25) return hits;
       }
@@ -176,7 +176,7 @@ const opts = parseArgs(process.argv.slice(2));
 const exe = findVsCodeExe();
 if (!exe) {
   console.error('[integration] executável do VS Code não encontrado.');
-  console.error('[integration] Defina AXON_VSCODE_EXE apontando para Code.exe (ou instale o VS Code no caminho padrão).');
+  console.error('[integration] Defina OPENLLM_VSCODE_EXE apontando para Code.exe (ou instale o VS Code no caminho padrão).');
   process.exit(2);
 }
 
@@ -194,7 +194,7 @@ try {
 }
 
 // Perfil temporário e isolado: não toca nas configurações nem nas extensões do usuário.
-const baseTmp = mkdtempSync(join(tmpdir(), 'axon-it-'));
+const baseTmp = mkdtempSync(join(tmpdir(), 'openllm-it-'));
 const userDataDir = join(baseTmp, 'user-data');
 const extensionsDir = join(baseTmp, 'extensions');
 const workspaceDir = join(baseTmp, 'workspace');
@@ -209,10 +209,10 @@ const env = { ...process.env };
 // Se a integração for disparada de dentro de um terminal do VS Code, essas variáveis fariam o Code.exe rodar como Node.
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.VSCODE_IPC_HOOK_CLI;
-env.AXON_REPO_ROOT = REPO_ROOT;
-env.AXON_TEST_REPORT = REPORT_PATH;
-if (opts.only) env.AXON_TEST_ONLY = opts.only;
-else delete env.AXON_TEST_ONLY;
+env.OPENLLM_REPO_ROOT = REPO_ROOT;
+env.OPENLLM_TEST_REPORT = REPORT_PATH;
+if (opts.only) env.OPENLLM_TEST_ONLY = opts.only;
+else delete env.OPENLLM_TEST_ONLY;
 
 const args = [
   `--extensionDevelopmentPath=${REPO_ROOT}`,
@@ -247,7 +247,7 @@ const echo = (chunk, stream) => {
   if (output.length < MAX_OUTPUT) output += text;
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    if (opts.verbose || /\[axon-qa\]|\[suite\]|^\s*(PASS|FAIL)\s|\[limpeza\]|currently being updated/i.test(line)) {
+    if (opts.verbose || /\[openllm-qa\]|\[suite\]|^\s*(PASS|FAIL)\s|\[limpeza\]|currently being updated/i.test(line)) {
       (stream === 'stderr' ? process.stderr : process.stdout).write(`[code] ${line}\n`);
     }
   }
@@ -303,7 +303,7 @@ if (report && report.unhandled?.length) {
 
 const logHits = scanExthostLogs(userDataDir);
 if (logHits.length > 0) {
-  console.log('\n[integration] linhas de erro relacionadas a "axon" no exthost.log (até 25):');
+  console.log('\n[integration] linhas de erro relacionadas a "openllm" no exthost.log (até 25):');
   for (const line of logHits) console.log(`  ${line}`);
 }
 

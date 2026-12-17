@@ -1,9 +1,9 @@
 /**
- * Árvore lateral (`views.axon.explorer`):
+ * Árvore lateral (`views.openllm.explorer`):
  * - sem wiki: botões de ação (gerar wiki, configurar IA, abrir wiki existente);
  * - com wiki: raiz = wiki atual, grupo "Ações" clicável (perguntar, reanalisar,
  *   lint, grafo, painel, abrir pasta, atualizar, configurar) e grupos por tipo de
- *   página, cujos itens abrem a página no painel (`axon.openPage`).
+ *   página, cujos itens abrem a página no painel (`openllm.openPage`).
  */
 
 import * as path from 'node:path';
@@ -13,7 +13,7 @@ import { buildWikiGraph } from './pipeline/graph';
 import { readState } from './pipeline/state';
 import { collapseWhitespace, truncateText } from './util/text';
 
-export interface AxonTreeController {
+export interface OpenLlmTreeController {
   /** Caminho absoluto da wiki atual, ou `null` se não houver. */
   getCurrentKbPath(): string | null;
 }
@@ -44,15 +44,15 @@ const NO_WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Escolha a pasta para analisar',
     tooltip: 'Gerar Wiki de uma Pasta: escolha uma pasta com arquivos e a IA cria a wiki em Markdown dentro dela.',
     icon: 'sparkle',
-    command: 'axon.generateWiki',
+    command: 'openllm.generateWiki',
   },
   {
     id: 'open',
     label: 'Abrir uma Wiki Existente...',
     description: 'Escolha a pasta que já contém a wiki',
-    tooltip: 'Abrir Wiki Existente: localize uma pasta que já tenha a wiki gerada (por exemplo, axon-wiki).',
+    tooltip: 'Abrir Wiki Existente: localize uma pasta que já tenha a wiki gerada (por exemplo, openllm-wiki).',
     icon: 'folder-opened',
-    command: 'axon.openPanel',
+    command: 'openllm.openPanel',
   },
   {
     id: 'configure',
@@ -60,7 +60,7 @@ const NO_WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Provedor, modelo e chave de API',
     tooltip: 'Configurar Modelo de IA: escolha o provedor, o modelo e salve a chave de API no cofre seguro do VS Code.',
     icon: 'settings-gear',
-    command: 'axon.configure',
+    command: 'openllm.configure',
   },
 ];
 
@@ -72,7 +72,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Buscar respostas nas páginas',
     tooltip: 'Perguntar à Wiki: abra a gaveta de pergunta para consultar o conteúdo das páginas.',
     icon: 'comment-discussion',
-    command: 'axon.ask',
+    command: 'openllm.ask',
   },
   {
     id: 'reanalyze',
@@ -80,7 +80,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Atualizar a wiki a partir dos arquivos',
     tooltip: 'Reanalisar Pasta: roda a geração novamente usando o cache; só os arquivos alterados são reanalisados.',
     icon: 'sync',
-    command: 'axon.reanalyze',
+    command: 'openllm.reanalyze',
   },
   {
     id: 'panel',
@@ -88,7 +88,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Leitor, busca, grafo e ajustes',
     tooltip: 'Abrir Painel da Wiki: abre o painel com leitor, busca, grafo, resultado e ajustes.',
     icon: 'book',
-    command: 'axon.openPanel',
+    command: 'openllm.openPanel',
   },
   {
     id: 'graph',
@@ -96,7 +96,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Mapa de conexões entre páginas',
     tooltip: 'Abrir Grafo: mostra o grafo de conexões entre as páginas da wiki.',
     icon: 'graph',
-    command: 'axon.openGraph',
+    command: 'openllm.openGraph',
   },
   {
     id: 'lint',
@@ -104,7 +104,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Órfãos, links quebrados e fontes',
     tooltip: 'Verificar Saúde: aponta páginas órfãs, links quebrados, páginas sem fontes e perguntas sugeridas.',
     icon: 'checklist',
-    command: 'axon.lint',
+    command: 'openllm.lint',
   },
   {
     id: 'refresh',
@@ -112,7 +112,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Reler páginas alteradas no disco',
     tooltip: 'Atualizar: relê as páginas da wiki, recalcula o grafo e atualiza a árvore e o painel.',
     icon: 'refresh',
-    command: 'axon.refresh',
+    command: 'openllm.refresh',
   },
   {
     id: 'openFolder',
@@ -120,7 +120,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Mostrar no Explorador de Arquivos',
     tooltip: 'Abrir Pasta da Wiki: revela a pasta da wiki no Explorador de Arquivos.',
     icon: 'folder-opened',
-    command: 'axon.openKbFolder',
+    command: 'openllm.openKbFolder',
   },
   {
     id: 'configure',
@@ -128,7 +128,7 @@ const WIKI_ACTIONS: readonly ActionDef[] = [
     description: 'Provedor, modelo e chave de API',
     tooltip: 'Configurar Modelo de IA: escolha o provedor, o modelo e salve a chave de API no cofre seguro do VS Code.',
     icon: 'settings-gear',
-    command: 'axon.configure',
+    command: 'openllm.configure',
   },
 ];
 
@@ -162,7 +162,7 @@ interface TreeSnapshot {
   pages: WikiPageMeta[];
 }
 
-export class AxonTreeItem extends vscode.TreeItem {
+export class OpenLlmTreeItem extends vscode.TreeItem {
   readonly kind: 'root' | 'group' | 'page' | 'action';
   readonly groupKey?: GroupKey;
   readonly pagePath?: string;
@@ -203,12 +203,12 @@ export class AxonTreeItem extends vscode.TreeItem {
   }
 }
 
-export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, vscode.Disposable {
-  private readonly emitter = new vscode.EventEmitter<AxonTreeItem | undefined | void>();
+export class OpenLlmTreeProvider implements vscode.TreeDataProvider<OpenLlmTreeItem>, vscode.Disposable {
+  private readonly emitter = new vscode.EventEmitter<OpenLlmTreeItem | undefined | void>();
   readonly onDidChangeTreeData = this.emitter.event;
   private snapshot: TreeSnapshot | null = null;
 
-  constructor(private readonly controller: AxonTreeController) {}
+  constructor(private readonly controller: OpenLlmTreeController) {}
 
   /** Invalida o cache e atualiza a árvore. */
   refresh(): void {
@@ -220,14 +220,14 @@ export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, 
     this.emitter.dispose();
   }
 
-  getTreeItem(element: AxonTreeItem): vscode.TreeItem {
+  getTreeItem(element: OpenLlmTreeItem): vscode.TreeItem {
     return element;
   }
 
-  private actionItems(defs: readonly ActionDef[]): AxonTreeItem[] {
+  private actionItems(defs: readonly ActionDef[]): OpenLlmTreeItem[] {
     return defs.map(
       (action) =>
-        new AxonTreeItem({
+        new OpenLlmTreeItem({
           kind: 'action',
           actionId: action.id,
           label: action.label,
@@ -235,7 +235,7 @@ export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, 
           tooltip: action.tooltip,
           collapsibleState: vscode.TreeItemCollapsibleState.None,
           icon: action.icon,
-          contextValue: `axonAction:${action.id}`,
+          contextValue: `openllmAction:${action.id}`,
           command: {
             command: action.command,
             title: action.label,
@@ -267,7 +267,7 @@ export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, 
     }
   }
 
-  async getChildren(element?: AxonTreeItem): Promise<AxonTreeItem[]> {
+  async getChildren(element?: OpenLlmTreeItem): Promise<OpenLlmTreeItem[]> {
     // Sem wiki aberta: mostra os botões de ação direto na árvore.
     if (!this.controller.getCurrentKbPath()) {
       return element ? [] : this.actionItems(NO_WIKI_ACTIONS);
@@ -278,14 +278,14 @@ export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, 
     }
     if (!element) {
       return [
-        new AxonTreeItem({
+        new OpenLlmTreeItem({
           kind: 'root',
           label: path.basename(data.kbPath),
           description: data.sourceFolderName,
           tooltip: `Wiki: ${path.basename(data.kbPath)}\nPasta analisada: ${data.sourceFolderName}`,
           collapsibleState: vscode.TreeItemCollapsibleState.Expanded,
           icon: 'book',
-          contextValue: 'axonRoot',
+          contextValue: 'openllmRoot',
         }),
       ];
     }
@@ -297,26 +297,26 @@ export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, 
           counts.set(group.key, (counts.get(group.key) ?? 0) + 1);
         }
       }
-      const actionsGroup = new AxonTreeItem({
+      const actionsGroup = new OpenLlmTreeItem({
         kind: 'group',
         groupKey: 'actions',
         label: 'Ações',
         description: 'Clique para executar',
         collapsibleState: vscode.TreeItemCollapsibleState.Expanded,
         icon: 'zap',
-        contextValue: 'axonGroup:actions',
+        contextValue: 'openllmGroup:actions',
         tooltip: 'Ações da wiki: perguntar, reanalisar, grafo, painel, lint, atualizar e configurações.',
       });
       const pageGroups = GROUPS.map((group) => {
         const count = counts.get(group.key) ?? 0;
         const hasChildren = count > 0;
-        return new AxonTreeItem({
+        return new OpenLlmTreeItem({
           kind: 'group',
           groupKey: group.key,
           label: `${group.label} (${count})`,
           collapsibleState: hasChildren ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.None,
           icon: group.icon,
-          contextValue: `axonGroup:${group.key}`,
+          contextValue: `openllmGroup:${group.key}`,
           tooltip: `${group.label}: ${count} página(s)`,
         });
       });
@@ -341,7 +341,7 @@ export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, 
         const summary = collapseWhitespace(page.summary || '');
         const description = summary ? truncateText(summary, 80) : undefined;
         const absPath = path.join(data.kbPath, page.path);
-        return new AxonTreeItem({
+        return new OpenLlmTreeItem({
           kind: 'page',
           pagePath: page.path,
           pageType: page.type,
@@ -350,10 +350,10 @@ export class AxonTreeProvider implements vscode.TreeDataProvider<AxonTreeItem>, 
           tooltip: `${page.title}\n${page.path}${summary ? `\n\n${truncateText(summary, 400)}` : ''}`,
           collapsibleState: vscode.TreeItemCollapsibleState.None,
           icon: PAGE_ICONS[page.type] ?? 'file',
-          contextValue: `axonPage:${page.type}`,
+          contextValue: `openllmPage:${page.type}`,
           resourceUri: vscode.Uri.file(absPath),
           command: {
-            command: 'axon.openPage',
+            command: 'openllm.openPage',
             title: 'Abrir página no painel',
             arguments: [page.path],
           },

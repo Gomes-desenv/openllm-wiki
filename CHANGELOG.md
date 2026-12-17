@@ -1,18 +1,24 @@
 # Changelog
 
-Todas as mudanças notáveis do Axon Wiki são registradas neste arquivo. O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+Todas as mudanças notáveis do OpenLLM Wiki são registradas neste arquivo. O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+## [Unreleased]
+
+### Alterado
+
+- Marca atualizada para OpenLLM Wiki, autoria de Gomes e crédito de construção ao Cérebro Studio.
 
 ## [0.1.0] — 2026-12-17
 
 ### Adicionado
 
-- Primeira versão pública da extensão **Axon Wiki — LLM Wiki & Grafo** para VS Code.
+- Primeira versão pública da extensão **OpenLLM Wiki** para VS Code.
 - Varredura de uma pasta selecionada com foco em sistemas de software e adaptação automática para documentos e conhecimento geral.
 - Estrutura LLM Wiki completa: `purpose.md`, `schema.md`, `raw/` (manifesto + retratos imutáveis), `wiki/` (visão geral, fontes, entidades, conceitos, sínteses, consultas), `index.md` e `log.md`.
 - Ingestão incremental com cache SHA-256 por lote e por síntese.
 - Provedores de IA: modelos do próprio VS Code (Language Model API), OpenAI-compatível, Anthropic e Gemini, com chaves guardadas no SecretStorage.
 - Painel dark neon com leitor de wiki, backlinks, busca, resultados da execução e grafo de conexões no estilo Obsidian (filtros, grupos, exibição e forças).
 - Comandos de consulta ("Perguntar à Wiki") e revisão de saúde (Lint).
-- Árvore nativa "Axon Wiki" na barra lateral do VS Code.
+- Árvore nativa "OpenLLM Wiki" na barra lateral do VS Code.
 - Exclusão padrão de arquivos e pastas comuns de credenciais antes de copiar fontes ou enviá-las ao provedor de IA.
 - Testes unitários e de integração, documentação completa e licença MIT.

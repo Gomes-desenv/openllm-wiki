@@ -14,7 +14,7 @@ import { LlmError } from '../../src/llm/errors';
 
 test('ING-01/ING-02/ING-13/ING-14: ingest ponta a ponta fake, cache, reused e segredo', async (t) => {
   const source = await makeSampleWorkspace();
-  const kb = join(source, 'axon-wiki');
+  const kb = join(source, 'openllm-wiki');
   t.after(async () => await removeDir(source));
   const provider = FakeLlmProvider.fromFixtures(['batch-ok.json', 'synthesis-ok.json']);
   const first = await ingestWiki({ sourcePath: source, kbPath: kb, provider, now: new Date('2026-12-17T12:00:00Z') });
@@ -38,7 +38,7 @@ test('ING-01/ING-02/ING-13/ING-14: ingest ponta a ponta fake, cache, reused e se
 
 test('ING-09/ING-12/ING-15: cancelamento e erro não corrompem a wiki', async (t) => {
   const source = await makeSampleWorkspace();
-  const kb = join(source, 'axon-wiki');
+  const kb = join(source, 'openllm-wiki');
   t.after(async () => await removeDir(source));
   const provider = new FakeLlmProvider({ script: [{ hang: true }] });
   const controller = new AbortController();
@@ -54,7 +54,7 @@ test('ING-09/ING-12/ING-15: cancelamento e erro não corrompem a wiki', async (t
 });
 
 test('RET-01/RET-02/ASK-01/ASK-02: ranking, fallback, consulta e salvar resposta', async (t) => {
-  const kb = join(process.env.TEMP ?? process.env.TMP ?? '/tmp', `axon-ask-${process.pid}-${Date.now()}`);
+  const kb = join(process.env.TEMP ?? process.env.TMP ?? '/tmp', `openllm-ask-${process.pid}-${Date.now()}`);
   await mkdir(join(kb, 'wiki', 'entities'), { recursive: true });
   await writeFile(join(kb, 'wiki', 'overview.md'), '---\ntype: overview\ntitle: Visão Geral\nsummary: Visão da API\ntags: [api]\n---\n\nA API usa autenticação e timeout.');
   await writeFile(join(kb, 'wiki', 'entities', 'cliente.md'), '---\ntype: entity\ntitle: Cliente HTTP\nsummary: Cliente da API\n---\n\nO Cliente HTTP usa autenticação.');
@@ -89,7 +89,7 @@ test('RET-01/RET-02/ASK-01/ASK-02: ranking, fallback, consulta e salvar resposta
 });
 
 test('LT-01/LT-08/LT-09: lint detecta links quebrados sem chamar IA', async (t) => {
-  const kb = join(process.env.TEMP ?? process.env.TMP ?? '/tmp', `axon-lint-${process.pid}-${Date.now()}`);
+  const kb = join(process.env.TEMP ?? process.env.TMP ?? '/tmp', `openllm-lint-${process.pid}-${Date.now()}`);
   await mkdir(join(kb, 'wiki', 'entities'), { recursive: true });
   await writeFile(join(kb, 'wiki', 'overview.md'), '---\ntype: overview\ntitle: Visão Geral\n---\n\nVeja [[Inexistente]].');
   await writeFile(join(kb, 'wiki', 'entities', 'cliente.md'), '---\ntype: entity\ntitle: Cliente\n---\n\nSem conteúdo suficiente.');

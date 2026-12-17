@@ -1,4 +1,4 @@
-// Build script do Axon Wiki: gera a extensão (Node/CJS) e a interface webview (browser/IIFE).
+// Build script do OpenLLM Wiki: gera a extensão (Node/CJS) e a interface webview (browser/IIFE).
 const esbuild = require('esbuild');
 
 const production = process.argv.includes('--production');

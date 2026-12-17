@@ -117,7 +117,7 @@ function createRenderer(): MarkdownIt {
   };
 
   // Ids determinísticos nos títulos para âncoras internas.
-  md.core.ruler.push('axon_heading_ids', (state) => {
+  md.core.ruler.push('openllm_heading_ids', (state) => {
     const tokens = state.tokens;
     const env = state.env as { headingIds?: Set<string> };
     if (!env.headingIds) {

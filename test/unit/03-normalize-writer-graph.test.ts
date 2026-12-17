@@ -81,7 +81,7 @@ test('WR-01/WR-02/WR-03: frontmatter, composição e determinismo', () => {
 });
 
 test('GR-01/GR-02/GR-08/GR-16: wikilinks, backlinks, broken links e meta excluída', async (t) => {
-  const kb = join(process.env.TEMP ?? process.env.TMP ?? '/tmp', `axon-qa-${process.pid}-${Date.now()}`);
+  const kb = join(process.env.TEMP ?? process.env.TMP ?? '/tmp', `openllm-qa-${process.pid}-${Date.now()}`);
   await mkdir(join(kb, 'wiki', 'entities'), { recursive: true });
   await mkdir(join(kb, 'wiki', 'synthesis'), { recursive: true });
   t.after(async () => await rm(kb, { recursive: true, force: true }));

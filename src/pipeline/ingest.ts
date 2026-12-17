@@ -30,6 +30,7 @@ import { cleanRelPath } from '../util/paths';
 import { friendlyMessage, isAbortError, LlmError } from '../llm/errors';
 import { scanFolder } from './scanner';
 import { writeRawSnapshot } from './rawStore';
+import { readWikiGuidance, wikiGuidanceHash } from './guidance';
 import {
   DOMAIN_PROFILES,
   PROMPT_VERSION,
@@ -52,7 +53,7 @@ import {
   writeWiki,
 } from './writer';
 import { buildWikiGraph, persistGraph } from './graph';
-import { readState, writeState, type AxonState } from './state';
+import { readState, writeState, type OpenLlmState } from './state';
 
 export const INGEST_STAGE_LABELS: Record<string, string> = {
   idle: 'Aguardando',
@@ -77,7 +78,7 @@ export const INGEST_DEFAULTS = {
   temperature: 0.2,
   maxOutputTokens: 4096,
   excludeGlobs: [] as string[],
-  wikiFolderName: 'axon-wiki',
+  wikiFolderName: 'openllm-wiki',
 };
 
 const CONTENT_TYPES: ReadonlySet<PageType> = new Set<PageType>(['source', 'entity', 'concept', 'synthesis', 'query']);
@@ -436,6 +437,8 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
         `Nenhum arquivo textual foi encontrado em ${folderName} para analisar.${skippedNote} Escolha uma pasta com documentos, código ou dados textuais.`
       );
     }
+    const guidance = await readWikiGuidance(kbPath, domain, sourceRoot);
+    const guidanceHash = wikiGuidanceHash(guidance);
 
     emit(options, {
       log: {
@@ -485,6 +488,7 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
       const batchFiles: { id: string; path: string }[] = batch.files.map((item) => ({ id: item.id, path: item.relPath }));
       const key = batchCacheKey({
         promptVersion: PROMPT_VERSION,
+        guidanceHash,
         model,
         language,
         files: batch.files.map((item) => ({ path: item.relPath, sha256: item.sha256 })),
@@ -519,6 +523,7 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
         const prompt = buildBatchPrompt({
           domain,
           language,
+          guidance,
           files: batch.files.map((item) => ({
             id: item.id,
             path: item.relPath,
@@ -592,6 +597,7 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
     const digestText = buildSynthesisDigest({ knowledge: merged.knowledge, sources: merged.sources });
     const synthKey = synthesisCacheKey({
       promptVersion: PROMPT_VERSION,
+      guidanceHash,
       model,
       language,
       domain,
@@ -611,6 +617,7 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
       const synthPrompt = buildSynthesisPrompt({
         domain,
         language,
+        guidance,
         digest: digestText,
         titles: plan.titles,
       });
@@ -763,7 +770,7 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
     };
 
     const existingState = await readState(kbPath);
-    const state: AxonState = {
+    const state: OpenLlmState = {
       version: 1,
       kbPath,
       sourceRoot,

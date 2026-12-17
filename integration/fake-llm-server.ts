@@ -28,8 +28,8 @@ export interface FakeBehavior {
 }
 
 const MODELS = [
-  { id: 'axon-fake-model', object: 'model', owned_by: 'axon-qa' },
-  { id: 'axon-fake-model-2', object: 'model', owned_by: 'axon-qa' }
+  { id: 'openllm-fake-model', object: 'model', owned_by: 'openllm-qa' },
+  { id: 'openllm-fake-model-2', object: 'model', owned_by: 'openllm-qa' }
 ];
 
 const FILE_MARKER = /===\s*ARQUIVO\s*\[(F\d+)\]:\s*(.+?)\s*===/g;
@@ -255,7 +255,7 @@ export class FakeOpenAiServer {
       id: `chatcmpl-fake-${recorded.index}`,
       object: 'chat.completion',
       created: Math.floor(Date.now() / 1000),
-      model: typeof recorded.body?.model === 'string' ? recorded.body.model : 'axon-fake-model',
+      model: typeof recorded.body?.model === 'string' ? recorded.body.model : 'openllm-fake-model',
       choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 }
     });

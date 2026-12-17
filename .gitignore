@@ -8,5 +8,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .vscode-test/
-.axon-preview/
+.openllm-preview/
 media/obsidian-graph-reference.png

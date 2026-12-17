@@ -27,9 +27,16 @@ import { isValidHttpUrl } from './llm/http';
 import { modelInfoToKey, type VscodeLmAdapter, type VscodeLmModelInfo } from './llm/vscode-lm';
 import { sanitizeFolderName } from './util/paths';
 
-export const CONFIG_SECTION = 'axon';
+export const CONFIG_SECTION = 'openllm';
 
 export const SECRET_KEYS: Record<'openai' | 'anthropic' | 'gemini', string> = {
+  openai: 'openllm.apiKey.openai',
+  anthropic: 'openllm.apiKey.anthropic',
+  gemini: 'openllm.apiKey.gemini',
+};
+
+const LEGACY_CONFIG_SECTION = 'axon';
+const LEGACY_SECRET_KEYS: Record<'openai' | 'anthropic' | 'gemini', string> = {
   openai: 'axon.apiKey.openai',
   anthropic: 'axon.apiKey.anthropic',
   gemini: 'axon.apiKey.gemini',
@@ -56,7 +63,7 @@ export const SETTING_DEFAULTS = {
   maxTotalChars: 1_200_000,
   batchChars: 48_000,
   excludeGlobs: [] as string[],
-  wikiFolderName: 'axon-wiki',
+  wikiFolderName: 'openllm-wiki',
   outputRoot: '',
 } as const;
 
@@ -151,7 +158,7 @@ export async function readSecrets(secrets: vscode.SecretStorage): Promise<Provid
   const result: ProviderSecrets = {};
   for (const provider of ['openai', 'anthropic', 'gemini'] as const) {
     try {
-      const value = await secrets.get(SECRET_KEYS[provider]);
+      const value = (await secrets.get(SECRET_KEYS[provider])) ?? (await secrets.get(LEGACY_SECRET_KEYS[provider]));
       result[provider] = typeof value === 'string' && value.trim() ? value.trim() : undefined;
     } catch {
       result[provider] = undefined;
@@ -178,35 +185,43 @@ export async function readSecretStatus(secrets: vscode.SecretStorage): Promise<R
 /** Lê as configurações efetivas (merged Global/Workspace) e o status dos segredos. */
 export async function getPublicSettings(secrets: vscode.SecretStorage): Promise<PublicSettings> {
   const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-  const providerRaw = config.get<unknown>('provider', SETTING_DEFAULTS.provider);
-  const languageRaw = config.get<unknown>('outputLanguage', SETTING_DEFAULTS.outputLanguage);
-  const folderRaw = config.get<unknown>('wikiFolderName', SETTING_DEFAULTS.wikiFolderName);
+  const legacy = vscode.workspace.getConfiguration(LEGACY_CONFIG_SECTION);
+  const read = <T>(key: string, fallback: T): T => {
+    const value = config.get<unknown>(key, fallback);
+    const oldValue = legacy.get<unknown>(key, undefined);
+    const inspected = config.inspect<unknown>(key);
+    const explicitlySet = inspected?.globalValue !== undefined || inspected?.workspaceValue !== undefined || inspected?.workspaceFolderValue !== undefined;
+    return (!explicitlySet && oldValue !== undefined && Object.is(value, fallback)) ? oldValue as T : value as T;
+  };
+  const providerRaw = read('provider', SETTING_DEFAULTS.provider);
+  const languageRaw = read('outputLanguage', SETTING_DEFAULTS.outputLanguage);
+  const folderRaw = read('wikiFolderName', SETTING_DEFAULTS.wikiFolderName);
   const settings: PublicSettings = {
     provider: isProviderId(providerRaw) ? providerRaw : SETTING_DEFAULTS.provider,
-    vscodeModel: cleanString(config.get<unknown>('vscodeModel', SETTING_DEFAULTS.vscodeModel)),
+    vscodeModel: cleanString(read('vscodeModel', SETTING_DEFAULTS.vscodeModel)),
     openai: {
-      baseUrl: cleanString(config.get<unknown>('openai.baseUrl', SETTING_DEFAULTS['openai.baseUrl'])) || SETTING_DEFAULTS['openai.baseUrl'],
-      model: cleanString(config.get<unknown>('openai.model', SETTING_DEFAULTS['openai.model'])),
+      baseUrl: cleanString(read('openai.baseUrl', SETTING_DEFAULTS['openai.baseUrl'])) || SETTING_DEFAULTS['openai.baseUrl'],
+      model: cleanString(read('openai.model', SETTING_DEFAULTS['openai.model'])),
     },
     anthropic: {
-      baseUrl: cleanString(config.get<unknown>('anthropic.baseUrl', SETTING_DEFAULTS['anthropic.baseUrl'])) || SETTING_DEFAULTS['anthropic.baseUrl'],
-      model: cleanString(config.get<unknown>('anthropic.model', SETTING_DEFAULTS['anthropic.model'])),
+      baseUrl: cleanString(read('anthropic.baseUrl', SETTING_DEFAULTS['anthropic.baseUrl'])) || SETTING_DEFAULTS['anthropic.baseUrl'],
+      model: cleanString(read('anthropic.model', SETTING_DEFAULTS['anthropic.model'])),
     },
     gemini: {
-      baseUrl: cleanString(config.get<unknown>('gemini.baseUrl', SETTING_DEFAULTS['gemini.baseUrl'])) || SETTING_DEFAULTS['gemini.baseUrl'],
-      model: cleanString(config.get<unknown>('gemini.model', SETTING_DEFAULTS['gemini.model'])),
+      baseUrl: cleanString(read('gemini.baseUrl', SETTING_DEFAULTS['gemini.baseUrl'])) || SETTING_DEFAULTS['gemini.baseUrl'],
+      model: cleanString(read('gemini.model', SETTING_DEFAULTS['gemini.model'])),
     },
     outputLanguage: isLanguage(languageRaw) ? languageRaw : SETTING_DEFAULTS.outputLanguage,
-    temperature: clampTemperature(config.get<unknown>('temperature', SETTING_DEFAULTS.temperature)),
-    maxOutputTokens: clampNumber(config.get<unknown>('maxOutputTokens', SETTING_DEFAULTS.maxOutputTokens), SETTING_DEFAULTS.maxOutputTokens, 256, 64_000),
-    maxFiles: clampNumber(config.get<unknown>('maxFiles', SETTING_DEFAULTS.maxFiles), SETTING_DEFAULTS.maxFiles, 1, 2000),
-    maxFileBytes: clampNumber(config.get<unknown>('maxFileBytes', SETTING_DEFAULTS.maxFileBytes), SETTING_DEFAULTS.maxFileBytes, 4096, 64 * 1024 * 1024),
-    maxFileChars: clampNumber(config.get<unknown>('maxFileChars', SETTING_DEFAULTS.maxFileChars), SETTING_DEFAULTS.maxFileChars, 1000, 500_000),
-    maxTotalChars: clampNumber(config.get<unknown>('maxTotalChars', SETTING_DEFAULTS.maxTotalChars), SETTING_DEFAULTS.maxTotalChars, 10_000, 50_000_000),
-    batchChars: clampNumber(config.get<unknown>('batchChars', SETTING_DEFAULTS.batchChars), SETTING_DEFAULTS.batchChars, 4000, 500_000),
-    excludeGlobs: cleanStringList(config.get<unknown>('excludeGlobs', SETTING_DEFAULTS.excludeGlobs)),
+    temperature: clampTemperature(read('temperature', SETTING_DEFAULTS.temperature)),
+    maxOutputTokens: clampNumber(read('maxOutputTokens', SETTING_DEFAULTS.maxOutputTokens), SETTING_DEFAULTS.maxOutputTokens, 256, 64_000),
+    maxFiles: clampNumber(read('maxFiles', SETTING_DEFAULTS.maxFiles), SETTING_DEFAULTS.maxFiles, 1, 2000),
+    maxFileBytes: clampNumber(read('maxFileBytes', SETTING_DEFAULTS.maxFileBytes), SETTING_DEFAULTS.maxFileBytes, 4096, 64 * 1024 * 1024),
+    maxFileChars: clampNumber(read('maxFileChars', SETTING_DEFAULTS.maxFileChars), SETTING_DEFAULTS.maxFileChars, 1000, 500_000),
+    maxTotalChars: clampNumber(read('maxTotalChars', SETTING_DEFAULTS.maxTotalChars), SETTING_DEFAULTS.maxTotalChars, 10_000, 50_000_000),
+    batchChars: clampNumber(read('batchChars', SETTING_DEFAULTS.batchChars), SETTING_DEFAULTS.batchChars, 4000, 500_000),
+    excludeGlobs: cleanStringList(read('excludeGlobs', SETTING_DEFAULTS.excludeGlobs)),
     wikiFolderName: sanitizeFolderName(cleanString(folderRaw, SETTING_DEFAULTS.wikiFolderName), SETTING_DEFAULTS.wikiFolderName),
-    outputRoot: cleanString(config.get<unknown>('outputRoot', SETTING_DEFAULTS.outputRoot)),
+    outputRoot: cleanString(read('outputRoot', SETTING_DEFAULTS.outputRoot)),
     secretStatus: await readSecretStatus(secrets),
   };
   return settings;
@@ -222,7 +237,7 @@ async function updateOrThrow(config: vscode.WorkspaceConfiguration, key: string,
   } catch (error) {
     const detail = error instanceof Error ? error.message : '';
     throw new Error(
-      `Não foi possível salvar a configuração "axon.${key}". ${detail ? 'Confira se o arquivo de configurações do workspace permite escrita.' : 'Tente novamente.'}`.trim()
+      `Não foi possível salvar a configuração "openllm.${key}". ${detail ? 'Confira se o arquivo de configurações do workspace permite escrita.' : 'Tente novamente.'}`.trim()
     );
   }
 }
@@ -319,6 +334,7 @@ export async function saveSettings(request: SaveSettingsRequest, secrets: vscode
       if (provider === 'openai' || provider === 'anthropic' || provider === 'gemini') {
         try {
           await secrets.delete(SECRET_KEYS[provider]);
+          await secrets.delete(LEGACY_SECRET_KEYS[provider]);
         } catch {
           throw new Error('Não foi possível remover a chave de API do cofre seguro do VS Code. Tente novamente.');
         }

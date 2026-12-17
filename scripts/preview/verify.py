@@ -1,4 +1,4 @@
-"""Verificação funcional e visual da interface do Axon Wiki (harness de pré-visualização).
+"""Verificação funcional e visual da interface do OpenLlm Wiki (harness de pré-visualização).
 
 Executa cenários com Playwright/Chrome, salva capturas em media/screenshots/ e falha
 (exit 1) se algum critério objetivo não for atendido.
@@ -34,7 +34,7 @@ def launch_browser(p):
     import os
 
     for exe in [
-        os.environ.get("AXON_BROWSER"),
+        os.environ.get("OPENLLM_BROWSER"),
         r"C:/Program Files/Google/Chrome/Application/chrome.exe",
         r"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
         r"C:/Program Files/Microsoft/Edge/Application/msedge.exe",
@@ -72,7 +72,7 @@ def new_page(browser, width=1440, height=900, reduced_motion=None, init_script=N
         if m.type == "error" and "favicon" not in m.text and "404" not in m.text
         else None,
     )
-    page._axon_errors = errors  # type: ignore[attr-defined]
+    page._openllm_errors = errors  # type: ignore[attr-defined]
     if init_script:
         page.add_init_script(init_script)
     return ctx, page
@@ -212,7 +212,7 @@ def test_graph_desktop(browser):
         title = page.locator(".page-title").inner_text()
         check(title == first_title, f"página aberta corresponde ao nó escolhido ({title!r})")
 
-    check(not page._axon_errors, f"sem erros de console/JS no grafo: {page._axon_errors[:3]}")
+    check(not page._openllm_errors, f"sem erros de console/JS no grafo: {page._openllm_errors[:3]}")
     ctx.close()
 
 
@@ -272,7 +272,7 @@ def test_wiki_desktop(browser):
     page.wait_for_timeout(700)
     check(page.locator("#tab-graph").get_attribute("aria-selected") == "true", "botão Ver no grafo troca para a aba Grafo")
     check(page.locator(".graph-canvas").is_visible(), "grafo visível após Ver no grafo")
-    check(not page._axon_errors, f"sem erros de console/JS na wiki: {page._axon_errors[:3]}")
+    check(not page._openllm_errors, f"sem erros de console/JS na wiki: {page._openllm_errors[:3]}")
     ctx.close()
 
 
@@ -284,7 +284,7 @@ def test_results_and_running(browser):
     check(page.locator(".metric-card").count() == 4, "4 cartões de métricas")
     check(page.locator(".hub-row").count() >= 4, "lista de hubs com barras")
     check(page.locator(".finding-list li").count() >= 3, "principais descobertas listadas")
-    check(page.locator(".warn-box").count() == 1, "avisos/limites exibidos")
+    check(page.locator(".warn-box:not(.ingestion-disclosure)").count() == 1, "avisos/limites exibidos")
     no_overflow(page, "resultado 1440")
     shot(page, "result-1440.png")
     page.click('[data-action="go-graph"]')
@@ -302,7 +302,7 @@ def test_results_and_running(browser):
     page.wait_for_selector('.state-hero h1:has-text("Execução cancelada")', timeout=3000)
     check("Execução cancelada" in page.locator(".state-hero h1").inner_text(), "cancelar mostra estado cancelado")
     check(page.locator('[data-action="retry-run"]').count() >= 1, "estado cancelado oferece retomar análise")
-    check(not page._axon_errors, f"sem erros de console/JS no resultado: {page._axon_errors[:3]}")
+    check(not page._openllm_errors, f"sem erros de console/JS no resultado: {page._openllm_errors[:3]}")
     ctx.close()
 
 
@@ -331,7 +331,7 @@ def test_overlay(browser):
     focus_cls = page.evaluate("() => document.activeElement && document.activeElement.className")
     check("graph-canvas" in str(focus_cls), f"foco vai para o canvas do grafo: {focus_cls!r}")
     check(page.locator(".graph-canvas").is_visible(), "grafo visível após fechar o cartão")
-    check(not page._axon_errors, f"sem erros de console/JS no overlay: {page._axon_errors[:3]}")
+    check(not page._openllm_errors, f"sem erros de console/JS no overlay: {page._openllm_errors[:3]}")
     ctx.close()
 
 
@@ -381,7 +381,7 @@ def test_settings(browser):
     page.locator('label.provider-card:has(input[value="openai"])').click()
     page.wait_for_timeout(200)
     check("openai.com" in page.locator("#set-baseUrl").input_value(), "voltar para OpenAI-compatível restaura a URL")
-    check(not page._axon_errors, f"sem erros de console/JS nos ajustes: {page._axon_errors[:3]}")
+    check(not page._openllm_errors, f"sem erros de console/JS nos ajustes: {page._openllm_errors[:3]}")
     ctx.close()
 
 
@@ -393,6 +393,8 @@ def test_onboarding(browser):
     check(page.locator("#tabbar").is_hidden(), "abas ficam ocultas no onboarding")
     check("Sua pasta vira uma wiki viva" in page.locator("#onboarding h1").inner_text().replace("\n", " "), "título do onboarding presente")
     check(page.locator(".step-card").count() == 3, "3 passos explicados")
+    disclosure = page.locator("#onboarding .ingestion-disclosure")
+    check(disclosure.is_visible() and "provedor configurado" in disclosure.inner_text(), "aviso de envio e cópia local visível antes de gerar")
     check("cérebro studio" in page.locator("#onboarding").inner_text().lower(), "assinatura sutil da Cérebro Studio")
     no_overflow(page, "onboarding 1440")
     shot(page, "onboarding-1440.png")
@@ -403,7 +405,7 @@ def test_onboarding(browser):
     page.click('[data-action="back-onboarding"]')
     page.wait_for_timeout(250)
     check(page.locator("#onboarding").is_visible(), "Voltar retorna ao onboarding")
-    check(not page._axon_errors, f"sem erros de console/JS no onboarding: {page._axon_errors[:3]}")
+    check(not page._openllm_errors, f"sem erros de console/JS no onboarding: {page._openllm_errors[:3]}")
     ctx.close()
 
 
@@ -422,7 +424,7 @@ def test_ask_and_lint(browser):
 
     page.evaluate("() => window.postMessage({ type: 'tab', tab: 'wiki', openAsk: true }, '*')")
     page.wait_for_selector("#ask-overlay .ask-drawer", timeout=2500)
-    check(page.locator("#ask-overlay .ask-drawer").is_visible(), "mensagem do comando axon.ask abre a gaveta")
+    check(page.locator("#ask-overlay .ask-drawer").is_visible(), "mensagem do comando openllm.ask abre a gaveta")
     page.fill("#ask-input", "Quais são os pontos únicos de falha do checkout?")
     check(not page.locator("#ask-submit").is_disabled(), "botão Perguntar habilita com texto")
     page.click("#ask-submit")
@@ -447,7 +449,7 @@ def test_ask_and_lint(browser):
     page.locator('.modal-foot [data-action="lint-close"]').click()
     page.wait_for_timeout(200)
     check(page.locator("#lint-overlay .modal-card").count() == 0, "Fechar encerra o modal de lint")
-    check(not page._axon_errors, f"sem erros de console/JS em consulta/lint: {page._axon_errors[:3]}")
+    check(not page._openllm_errors, f"sem erros de console/JS em consulta/lint: {page._openllm_errors[:3]}")
     ctx.close()
 
 
@@ -469,7 +471,7 @@ def test_mobile(browser):
     page.wait_for_timeout(200)
     check(page.locator("#graph-list-panel").is_visible(), "modo lista abre no celular")
     shot(page, "mobile-graph-list-390.png")
-    check(not page._axon_errors, f"sem erros no grafo mobile: {page._axon_errors[:2]}")
+    check(not page._openllm_errors, f"sem erros no grafo mobile: {page._openllm_errors[:2]}")
     ctx.close()
 
     # Wiki 390: sidebar vira gaveta.
@@ -489,7 +491,7 @@ def test_mobile(browser):
     check(not page.locator(".wiki-layout").evaluate("el => el.classList.contains('sidebar-open')"), "gaveta fecha após escolher página")
     no_overflow(page, "wiki página 390")
     shot(page, "mobile-wiki-page-390.png")
-    check(not page._axon_errors, f"sem erros na wiki mobile: {page._axon_errors[:2]}")
+    check(not page._openllm_errors, f"sem erros na wiki mobile: {page._openllm_errors[:2]}")
     ctx.close()
 
     # Resultado, overlay, ajustes, onboarding, execução em 390 e 320.
@@ -506,7 +508,7 @@ def test_mobile(browser):
     open_scenario(page, "running", 600)
     no_overflow(page, "execução 390")
     shot(page, "mobile-running-390.png")
-    check(not page._axon_errors, f"sem erros mobile: {page._axon_errors[:2]}")
+    check(not page._openllm_errors, f"sem erros mobile: {page._openllm_errors[:2]}")
     ctx.close()
 
     ctx, page = new_page(browser, 320, 720)
@@ -520,7 +522,7 @@ def test_mobile(browser):
     open_scenario(page, "graph", 1300)
     no_overflow(page, "grafo 320")
     shot(page, "mobile-graph-320.png")
-    check(not page._axon_errors, f"sem erros em 320px: {page._axon_errors[:2]}")
+    check(not page._openllm_errors, f"sem erros em 320px: {page._openllm_errors[:2]}")
     ctx.close()
 
     # Overlay no celular.
@@ -542,7 +544,7 @@ def test_reduced_and_fallback(browser):
     open_scenario(page, "graph", 700)
     check(page.locator(".graph-canvas").is_visible(), "grafo renderiza com prefers-reduced-motion")
     no_overflow(page, "grafo reduced motion")
-    check(not page._axon_errors, f"sem erros com reduced motion: {page._axon_errors[:2]}")
+    check(not page._openllm_errors, f"sem erros com reduced motion: {page._openllm_errors[:2]}")
     ctx.close()
 
     ctx, page = new_page(
@@ -557,7 +559,7 @@ def test_reduced_and_fallback(browser):
     check("não permitiu desenhar o canvas" in page.locator(".graph-fallback-note").inner_text().lower(), "aviso de fallback exibido")
     no_overflow(page, "grafo fallback 1280")
     shot(page, "graph-fallback-1280.png")
-    check(not page._axon_errors, f"sem erros no fallback: {page._axon_errors[:2]}")
+    check(not page._openllm_errors, f"sem erros no fallback: {page._openllm_errors[:2]}")
     ctx.close()
 
     # Sem JavaScript: a página estática mostra o aviso de fallback (noscript).

@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 
-export const EXTENSION_ID = 'cerebro-studio.axon-wiki';
-export const WIKI_FOLDER = 'axon-wiki';
+export const EXTENSION_ID = 'cerebro-studio.openllm-wiki';
+export const WIKI_FOLDER = 'openllm-wiki';
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -17,7 +17,7 @@ export function sampleFolderPath(root: string): string {
 }
 
 export function logDir(): string {
-  return join(tmpdir(), 'axon-qa-integration');
+  return join(tmpdir(), 'openllm-qa-integration');
 }
 
 function ensureLogDir(): string {
@@ -34,11 +34,11 @@ export async function makeWorkspace(name: string): Promise<string> {
   return dir;
 }
 
-// A raiz do repositório vem de AXON_REPO_ROOT (definida por integration/run.mjs). Fallback: dois níveis acima de out-test/integration.
+// A raiz do repositório vem de OPENLLM_REPO_ROOT (definida por integration/run.mjs). Fallback: dois níveis acima de out-test/integration.
 let cachedRoot: string | null = null;
 export function repoRootOfCaller(): string {
   if (cachedRoot) return cachedRoot;
-  const candidates = [process.env.AXON_REPO_ROOT, join(__dirname, '..', '..'), process.cwd()];
+  const candidates = [process.env.OPENLLM_REPO_ROOT, join(__dirname, '..', '..'), process.cwd()];
   for (const candidate of candidates) {
     if (candidate && existsSync(join(candidate, 'package.json')) && existsSync(join(candidate, 'test', 'fixtures', 'sample-folder'))) {
       cachedRoot = candidate;
@@ -108,14 +108,14 @@ export function writeText(path: string, content: string): void {
 }
 
 /** Atualiza chaves de configuração da extensão no escopo global do perfil temporário de teste. */
-export async function setAxonConfig(entries: Record<string, unknown>): Promise<void> {
-  const config = vscode.workspace.getConfiguration('axon');
+export async function setOpenLlmConfig(entries: Record<string, unknown>): Promise<void> {
+  const config = vscode.workspace.getConfiguration('openllm');
   for (const [key, value] of Object.entries(entries)) {
     await config.update(key, value, vscode.ConfigurationTarget.Global);
   }
 }
 
-export function getAxonExtension(): vscode.Extension<unknown> {
+export function getOpenLlmExtension(): vscode.Extension<unknown> {
   const extension = vscode.extensions.getExtension(EXTENSION_ID);
   if (!extension) {
     throw new Error(`Extensão ${EXTENSION_ID} não encontrada no Extension Host. Verifique --extensionDevelopmentPath e o build (out/extension.js).`);

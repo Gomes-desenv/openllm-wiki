@@ -1,9 +1,9 @@
-# Runbook de testes — Axon Wiki
+# Runbook de testes — OpenLLM Wiki
 
-> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+> **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
-Este documento descreve a infraestrutura de testes da extensão **Axon Wiki**
-(`cerebro-studio.axon-wiki`), entregue pela QA na Fase 1 e usada na Fase 2 para
+Este documento descreve a infraestrutura de testes da extensão **OpenLLM Wiki**
+(`cerebro-studio.openllm-wiki`), entregue pela QA na Fase 1 e usada na Fase 2 para
 validar `src/` de verdade.
 
 - Plano de testes, matriz de casos (`SC`, `DM`, `RW`, `PR`, `JS`, `NR`, `MG`, `WR`,
@@ -30,7 +30,7 @@ estiver no `PATH`:
 
 ```powershell
 $node = "C:/Users/User/tools/node-v26.15.0-win-x64/node.exe"
-Set-Location "C:/Users/User/OpenBot/Shared/axon-wiki"
+Set-Location "C:/Users/User/OpenBot/Shared/openllm-wiki"
 
 & $node test/run.mjs                                            # unitários + smoke
 & $node node_modules/typescript/bin/tsc -p test/tsconfig.test.json --noEmit
@@ -121,7 +121,7 @@ testados com o stub; lógica de DOM real fica para o harness de preview (E2E).
 - Casos de borda de filesystem usam `addEdgeCases(root)` (`test/helpers/fs-cases.ts`),
   que cria: binário com NUL (`bin/disfarcado.ts`), extensão desconhecida, lockfiles,
   minificados, pastas excluídas (`.git`, `node_modules`, `dist`, `out`, `coverage`,
-  `.vscode`, `vendor`, `target`, `__pycache__`, `.venv`, `axon-wiki/...`), arquivos
+  `.vscode`, `vendor`, `target`, `__pycache__`, `.venv`, `openllm-wiki/...`), arquivos
   de `maxFileBytes` e `maxFileBytes + 1`, nomes Unicode/espaço/`#`/`%`/emoji,
   vazios, BOM+CRLF, UTF-16LE, `dup/a/index.md` e `dup/b/index.md`, `wiki` dentro da
   pasta analisada, 30 níveis, nome longo, arquivos somente leitura, injeção de prompt
@@ -130,9 +130,9 @@ testados com o stub; lógica de DOM real fica para o harness de preview (E2E).
   teste verifica `edge.dirLinks`/`edge.fileLinks` e pula com diagnóstico se o
   ambiente negar.
 - `treeHashes(root)` (de `fs-cases.ts`) é o oráculo de "pasta original intacta":
-  capture antes de gerar a wiki, recalcule depois ignorando `axon-wiki/` e compare.
+  capture antes de gerar a wiki, recalcule depois ignorando `openllm-wiki/` e compare.
 - Configuração do stub: `vscode.__state.reset()` antes de cada teste e
-  `vscode.workspace.getConfiguration('axon').update('provider', 'openai', ...)`
+  `vscode.workspace.getConfiguration('openllm').update('provider', 'openai', ...)`
   (`__state.configUpdates` registra as escritas).
 - Para `activate(context)` unitário: `vscode.createFakeContext()` devolve
   `subscriptions`, `secrets`, `workspaceState`, `globalState`, `extensionUri`.
@@ -174,7 +174,7 @@ Arquivos adicionados na Fase 2:
 `test/unit/05-ingest-retrieval-lint.test.ts` e
 `test/unit/06-config-panel-state.test.ts`.
 Nova interface validada: barra animada de progresso, fila da geração ativa,
-configuração da pasta central `axon.outputRoot`, nome da pasta da wiki e aba
+configuração da pasta central `openllm.outputRoot`, nome da pasta da wiki e aba
 `Wikis` com lista das gerações já registradas.
 Cobertura principal: varredura, snapshot/manifesto, cache, JSON, normalização,
 fusões, grafo, provedores HTTP, VS Code LM, ingestão, consulta, lint e segredos.
@@ -201,8 +201,8 @@ Pré-requisito: `src/extension.ts` deve existir e compilar (`node esbuild.js` ge
 `run.mjs` faz o build da extensão e o bundle da integração automaticamente. Use
 `--skip-build` para rodar sobre o `out/extension.js` já compilado.
 
-Variáveis de ambiente opcionais: `AXON_VSCODE_EXE` (caminho do `Code.exe`),
-`AXON_IT_TIMEOUT_MS`, `AXON_TEST_ONLY`.
+Variáveis de ambiente opcionais: `OPENLLM_VSCODE_EXE` (caminho do `Code.exe`),
+`OPENLLM_IT_TIMEOUT_MS`, `OPENLLM_TEST_ONLY`.
 
 Exit codes do `run.mjs`:
 
@@ -229,10 +229,10 @@ O relatório fica em `out-test/integration-report.json`:
 
 ### 4.2 O que o `run.mjs` faz
 
-1. Localiza o `Code.exe` (`AXON_VSCODE_EXE`, caminho padrão do Windows/macOS/Linux).
+1. Localiza o `Code.exe` (`OPENLLM_VSCODE_EXE`, caminho padrão do Windows/macOS/Linux).
 2. Roda `node esbuild.js` (a menos que `--skip-build`).
 3. Empacota `integration/index.ts` → `out-test/integration/index.js` (CJS, external `vscode`).
-4. Cria um **perfil temporário e isolado** em `os.tmpdir()/axon-it-*`:
+4. Cria um **perfil temporário e isolado** em `os.tmpdir()/openllm-it-*`:
    `user-data/`, `extensions/` e uma pasta de trabalho com a cópia da fixture.
    Nada das configurações ou extensões do seu VS Code é tocado.
 5. Executa:
@@ -242,9 +242,9 @@ O relatório fica em `out-test/integration-report.json`:
    --skip-release-notes --disable-gpu --new-window <tmp>/workspace`
 6. Remove `ELECTRON_RUN_AS_NODE`/`VSCODE_IPC_HOOK_CLI` do ambiente (se o comando for
    chamado de dentro de um terminal do VS Code, o `Code.exe` rodaria como Node).
-7. Entrega o relay `AXON_REPO_ROOT`, `AXON_TEST_REPORT`, `AXON_TEST_ONLY`, acompanha
+7. Entrega o relay `OPENLLM_REPO_ROOT`, `OPENLLM_TEST_REPORT`, `OPENLLM_TEST_ONLY`, acompanha
    stdout/stderr, respeita o timeout (mata a árvore de processos com `taskkill /T /F`)
-   e imprime o relatório, rejeições não tratadas e linhas de erro com "axon" no
+   e imprime o relatório, rejeições não tratadas e linhas de erro com "openllm" no
    `exthost.log` (até 25).
 8. Se a execução falhar com relatório, preserva o perfil temporário e imprime o
    caminho para diagnóstico (`--keep` preserva sempre).
@@ -257,16 +257,16 @@ usado será o do seu VS Code, diferente do perfil isolado do `run.mjs`.
 
 ### 4.3 Como as suítes conversam com a extensão
 
-- Ativação: `getAxonExtension().activate()` (não depende de abrir a view).
-- Geração: `vscode.commands.executeCommand('axon.generateWiki', vscode.Uri.file(workspace))`.
-  O workspace de teste é uma cópia de `sample-folder` em `os.tmpdir()/axon-qa-integration/`.
+- Ativação: `getOpenLlmExtension().activate()` (não depende de abrir a view).
+- Geração: `vscode.commands.executeCommand('openllm.generateWiki', vscode.Uri.file(workspace))`.
+  O workspace de teste é uma cópia de `sample-folder` em `os.tmpdir()/openllm-qa-integration/`.
 - Provedor de IA: a suíte 04 configura, no perfil temporário,
-  `axon.provider = openai`, `axon.openai.baseUrl = http://127.0.0.1:<porta>/v1`,
-  `axon.openai.model = axon-fake-model`. A URL local dispensa chave de API, então
+  `openllm.provider = openai`, `openllm.openai.baseUrl = http://127.0.0.1:<porta>/v1`,
+  `openllm.openai.model = openllm-fake-model`. A URL local dispensa chave de API, então
   o caminho real do provedor HTTP é exercitado **sem nenhum gancho em `src/`**.
 - O servidor `FakeOpenAiServer` (`integration/fake-llm-server.ts`) roda dentro do
   Extension Host em `127.0.0.1` (porta efêmera) e responde:
-  - `GET /v1/models` → lista com `axon-fake-model`;
+  - `GET /v1/models` → lista com `openllm-fake-model`;
   - `POST /v1/chat/completions` → classifica o prompt pelo conteúdo do usuário:
     - tem marcadores `=== ARQUIVO [F1]: caminho ===` → resposta de lote (default:
       uma fonte por arquivo, entidade "Sistema de exemplo", conceito "Fluxo principal",
@@ -291,12 +291,12 @@ usado será o do seu VS Code, diferente do perfil isolado do `run.mjs`.
 
 | Suíte | Casos | O que valida |
 | --- | --- | --- |
-| 01 ativação e manifesto | VS-02, VS-04, VS-04b | extensão presente e ativa; `main` = `./out/extension.js`; container `axon`, view `axon.explorer`, chaves de configuração e `viewsWelcome`; ícone declarado existe em `media/` |
-| 02 comandos | VS-03, PT-24, VS-01 | 7 comandos públicos + `axon.openPage` registrados; comandos chamáveis pela paleta |
+| 01 ativação e manifesto | VS-02, VS-04, VS-04b | extensão presente e ativa; `main` = `./out/extension.js`; container `openllm`, view `openllm.explorer`, chaves de configuração e `viewsWelcome`; ícone declarado existe em `media/` |
+| 02 comandos | VS-03, PT-24, VS-01 | 7 comandos públicos + `openllm.openPage` registrados; comandos chamáveis pela paleta |
 | 03 configurações | VS-04c, VS-04d | padrões do manifesto iguais à especificação; escopo `machine` nas configurações sensíveis; leitura/escrita no perfil de teste |
-| 04 geração | VS-05, ING-01/02, RW-02/07, WR-05/06/08/11/12/13, GR-08/16, VS-07, IN-02/VS-06 | gera a wiki completa via comando com Uri: 8 arquivos obrigatórios, manifesto com 11 fontes e `raw/` de cada uma, pasta original intacta (hashes), 11 páginas de fonte + entidades + conceitos + sínteses, `index.md` com `fontes: N`, overview com frontmatter, wikilink inválido sanitizado, `graph.json` com 1 nó por página de conteúdo (`index.md` e `log.md` ficam fora, ARQUITETURA §3.5) e arestas válidas, painel webview aberto, 2ª execução sem mudanças = 0 chamadas ao modelo e `reused: true`, `log.md` com frontmatter `type: log`, corpo iniciado em `# Log de operações`, append-only com 2 entradas de ingestão, nenhum segredo em `.axon/` nem `index.md` |
-| 05 painel e árvore | VS-10, VS-10b, VS-11, VS-14 | `axon.openGraph` abre 1 painel `axon.panel`/"Axon Wiki"; `axon.openPanel` reutiliza; foco no container `workbench.view.extension.axon` sem erro; view `tree` e menus com `axon.hasWiki` |
-| 06 lint e refresh | VS-08, LT-09/10/11, VS-09, WR-09 | `axon.lint` grava `.axon/lint.md` com data, anexa `## [data] lint \| Verificação de saúde` ao log sem reescrevê-lo e não chama o modelo; `axon.refresh` recalcula `graph.json` (removido antes) com nós e arestas; `schema.md`/`purpose.md` permanecem |
+| 04 geração | VS-05, ING-01/02, RW-02/07, WR-05/06/08/11/12/13, GR-08/16, VS-07, IN-02/VS-06 | gera a wiki completa via comando com Uri: 8 arquivos obrigatórios, manifesto com 11 fontes e `raw/` de cada uma, pasta original intacta (hashes), 11 páginas de fonte + entidades + conceitos + sínteses, `index.md` com `fontes: N`, overview com frontmatter, wikilink inválido sanitizado, `graph.json` com 1 nó por página de conteúdo (`index.md` e `log.md` ficam fora, ARQUITETURA §3.5) e arestas válidas, painel webview aberto, 2ª execução sem mudanças = 0 chamadas ao modelo e `reused: true`, `log.md` com frontmatter `type: log`, corpo iniciado em `# Log de operações`, append-only com 2 entradas de ingestão, nenhum segredo em `.openllm/` nem `index.md` |
+| 05 painel e árvore | VS-10, VS-10b, VS-11, VS-14 | `openllm.openGraph` abre 1 painel `openllm.panel`/"OpenLLM Wiki"; `openllm.openPanel` reutiliza; foco no container `workbench.view.extension.openllm` sem erro; view `tree` e menus com `openllm.hasWiki` |
+| 06 lint e refresh | VS-08, LT-09/10/11, VS-09, WR-09 | `openllm.lint` grava `.openllm/lint.md` com data, anexa `## [data] lint \| Verificação de saúde` ao log sem reescrevê-lo e não chama o modelo; `openllm.refresh` recalcula `graph.json` (removido antes) com nós e arestas; `schema.md`/`purpose.md` permanecem |
 
 Os IDs remetem à matriz de `docs/PLANO-QA.md`.
 
@@ -360,7 +360,7 @@ duração de 10,2 s. Relatório atualizado em `out-test/integration-report.json`
 
 ## 5. VSIX
 
-`README.md`, `media/icon.png` e `media/axon-activity.svg` existem desde 17/12/2026
+`README.md`, `media/icon.png` e `media/openllm-activity.svg` existem desde 17/12/2026
 (L-15 resolvida para o pacote). O `.vscodeignore` deixou de excluir
 `media/screenshots/**` para que as imagens do README apareçam na página da extensão
 no VS Code e no Marketplace (PKG-06); o VSIX cresceu cerca de 6,3 MB por causa disso.
@@ -369,21 +369,21 @@ no VS Code e no Marketplace (PKG-06); o VSIX cresceu cerca de 6,3 MB por causa d
 & "C:/Users/User/tools/node-v26.15.0-win-x64/npm.cmd" run build
 & "C:/Users/User/tools/node-v26.15.0-win-x64/npx.cmd" vsce package --no-dependencies --no-rewrite-relative-links
 # instalação em perfil isolado, sem tocar no VS Code do usuário:
-& "C:/Users/User/AppData/Local/Programs/Microsoft VS Code/bin/code.cmd" --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --install-extension axon-wiki-0.1.0.vsix
+& "C:/Users/User/AppData/Local/Programs/Microsoft VS Code/bin/code.cmd" --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --install-extension openllm-wiki-0.1.0.vsix
 & "C:/Users/User/AppData/Local/Programs/Microsoft VS Code/bin/code.cmd" --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --list-extensions --show-versions
 ```
 
 **Executado em 17/12/2026 (09:25):** `vsce package --no-dependencies --no-rewrite-relative-links`
-gerou `axon-wiki-0.1.0.vsix` com 42 arquivos e cerca de 6,9 MB (inclui `README.md`,
+gerou `openllm-wiki-0.1.0.vsix` com 42 arquivos e cerca de 6,9 MB (inclui `README.md`,
 `LICENSE`, `CHANGELOG.md`, `out/extension.js`, `media/webview.js`, `media/webview.css`,
-`media/icon.png`, `media/axon-activity.svg` e as 31 capturas de `media/screenshots/`;
+`media/icon.png`, `media/openllm-activity.svg` e as 31 capturas de `media/screenshots/`;
 não inclui `src/`, `test/`, `integration/`, `docs/`, `scripts/`, `node_modules/`,
 `out-test/`). O VSIX foi instalado no perfil do usuário com
-`code --install-extension axon-wiki-0.1.0.vsix --force` e o `README.md` instalado ficou
+`code --install-extension openllm-wiki-0.1.0.vsix --force` e o `README.md` instalado ficou
 idêntico ao do repositório (mesmo hash), com `media/screenshots/` presente.
 
 **Por que `--no-rewrite-relative-links`:** sem a flag, o `vsce` reescreve as imagens
-relativas do README para `https://github.com/Gomes-desenv/axon-wiki/raw/HEAD/...`.
+relativas do README para `https://github.com/Gomes-desenv/openllm-wiki/raw/HEAD/...`.
 Enquanto o repositório não estiver publicado, isso deixa as imagens quebradas na
 página da extensão instalada pelo VSIX. Com a flag, o README continua apontando para
 `media/...` e o VS Code resolve as imagens da própria pasta da extensão. O script
@@ -406,7 +406,7 @@ e com a listagem do zip.
 - Unitários: anexar nome do teste, mensagem do assert e, se útil, o arquivo em
   `out-test/unit/`.
 - Integração: anexar a entrada relevante do relatório e a saída do `run.mjs`; em
-  falha, o perfil temporário fica em `os.tmpdir()/axon-it-*` (log do exthost em
+  falha, o perfil temporário fica em `os.tmpdir()/openllm-it-*` (log do exthost em
   `user-data/logs/**/exthost/exthost.log`).
 - Resultado de execução completa: resumo `N passou, M falhou, K pulado` + exit code.
 - A QA não corrige `src/`; cada bug volta para o responsável com a evidência acima.

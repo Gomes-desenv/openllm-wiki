@@ -1,5 +1,5 @@
 /**
- * Ativação da extensão Axon Wiki: registra árvore, painel e comandos.
+ * Ativação da extensão OpenLLM Wiki: registra árvore, painel e comandos.
  * Toda a lógica de pipeline/LLM vive em módulos puros; aqui só conectamos o
  * VS Code (comandos, seleção de pasta, contexto).
  */
@@ -8,8 +8,8 @@ import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { AxonPanel, KB_STATE_KEY } from './panel';
-import { AxonTreeProvider } from './tree';
+import { OpenLlmPanel, KB_STATE_KEY } from './panel';
+import { OpenLlmTreeProvider } from './tree';
 import { getPublicSettings } from './config';
 import { isWikiFolder, readState } from './pipeline/state';
 import { sanitizeFolderName } from './util/paths';
@@ -26,9 +26,9 @@ async function isDirectory(target: string): Promise<boolean> {
 async function currentWikiFolderName(context: vscode.ExtensionContext): Promise<string> {
   try {
     const settings = await getPublicSettings(context.secrets);
-    return sanitizeFolderName(settings.wikiFolderName, 'axon-wiki');
+    return sanitizeFolderName(settings.wikiFolderName, 'openllm-wiki');
   } catch {
-    return 'axon-wiki';
+    return 'openllm-wiki';
   }
 }
 
@@ -61,9 +61,9 @@ function cleanOutputRoot(value: string | undefined): string {
   return text ? path.resolve(text) : '';
 }
 
-/** Procura uma wiki na própria pasta escolhida ou em `<pasta>/<wikiFolderName>` / `<pasta>/axon-wiki`. */
+/** Procura uma wiki na própria pasta escolhida ou em `<pasta>/<wikiFolderName>` / `<pasta>/openllm-wiki`. */
 async function findWikiInFolder(folderAbs: string, wikiFolderName: string): Promise<string | null> {
-  const candidates = [folderAbs, path.join(folderAbs, wikiFolderName), path.join(folderAbs, 'axon-wiki')];
+  const candidates = [folderAbs, path.join(folderAbs, wikiFolderName), path.join(folderAbs, 'openllm-wiki'), path.join(folderAbs, 'axon-wiki')];
   const seen = new Set<string>();
   for (const candidate of candidates) {
     const resolved = path.resolve(candidate);
@@ -80,7 +80,7 @@ async function findWikiInFolder(folderAbs: string, wikiFolderName: string): Prom
 
 /** Localiza a wiki atual: workspaceState (se a pasta existir) e depois pastas do workspace. */
 async function locateWiki(context: vscode.ExtensionContext, wikiFolderName: string, outputRoot = ''): Promise<string | null> {
-  const saved = context.workspaceState.get<string>(KB_STATE_KEY);
+  const saved = context.workspaceState.get<string>(KB_STATE_KEY) ?? context.workspaceState.get<string>('axon.currentKb');
   if (typeof saved === 'string' && saved.trim() && (await isDirectory(saved))) {
     return path.resolve(saved);
   }
@@ -105,7 +105,7 @@ async function locateWiki(context: vscode.ExtensionContext, wikiFolderName: stri
 }
 
 /** Garante que o painel tenha uma wiki existente em disco (ou localiza no workspace). */
-async function ensureWikiOpen(context: vscode.ExtensionContext, panel: AxonPanel): Promise<string | null> {
+async function ensureWikiOpen(context: vscode.ExtensionContext, panel: OpenLlmPanel): Promise<string | null> {
   const existing = panel.getKbPath();
   if (existing && (await isDirectory(existing))) {
     return existing;
@@ -121,13 +121,13 @@ async function ensureWikiOpen(context: vscode.ExtensionContext, panel: AxonPanel
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const tree = new AxonTreeProvider({
-    getCurrentKbPath: () => AxonPanel.getInstance()?.getKbPath() ?? null,
+  const tree = new OpenLlmTreeProvider({
+    getCurrentKbPath: () => OpenLlmPanel.getInstance()?.getKbPath() ?? null,
   });
   context.subscriptions.push(tree);
-  context.subscriptions.push(vscode.window.registerTreeDataProvider('axon.explorer', tree));
+  context.subscriptions.push(vscode.window.registerTreeDataProvider('openllm.explorer', tree));
 
-  const panel = AxonPanel.ensure(context, tree);
+  const panel = OpenLlmPanel.ensure(context, tree);
 
   // Localiza a wiki atual no workspace/estado e sincroniza contexto/árvore.
   try {
@@ -141,7 +141,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ------------------------------ Gerar Wiki ------------------------------ */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.generateWiki', async (uri?: unknown) => {
+    vscode.commands.registerCommand('openllm.generateWiki', async (uri?: unknown) => {
       try {
         let sourceDirs: string[] = [];
         if (uri instanceof vscode.Uri) {
@@ -168,7 +168,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           return;
         }
         const settings = await getPublicSettings(context.secrets).catch(() => null);
-        const folderName = sanitizeFolderName(settings?.wikiFolderName ?? 'axon-wiki', 'axon-wiki');
+        const folderName = sanitizeFolderName(settings?.wikiFolderName ?? 'openllm-wiki', 'openllm-wiki');
         const outputRoot = cleanOutputRoot(settings?.outputRoot);
         const nameCounts = new Map<string, number>();
         for (const sourceRoot of sourceDirs) {
@@ -200,7 +200,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ------------------------------ Abrir painel ----------------------------- */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.openPanel', async () => {
+    vscode.commands.registerCommand('openllm.openPanel', async () => {
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (kb) {
@@ -212,7 +212,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           canSelectFiles: false,
           canSelectMany: false,
           openLabel: 'Abrir Wiki',
-          title: 'Escolha a pasta que contém a wiki (com .axon/state.json)',
+          title: 'Escolha a pasta que contém a wiki (com .openllm/state.json)',
         });
         if (!picked || picked.length === 0) {
           return;
@@ -221,7 +221,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const found = await findWikiInFolder(picked[0].fsPath, folderName);
         if (!found) {
           void vscode.window.showErrorMessage(
-            'Nenhuma wiki encontrada nessa pasta. Escolha a pasta que contém a pasta da wiki (por exemplo, axon-wiki) ou a própria pasta da wiki.'
+            'Nenhuma wiki encontrada nessa pasta. Escolha a pasta que contém a pasta da wiki (por exemplo, openllm-wiki) ou a própria pasta da wiki.'
           );
           return;
         }
@@ -237,7 +237,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ------------------------------- Abrir Grafo ------------------------------ */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.openGraph', async () => {
+    vscode.commands.registerCommand('openllm.openGraph', async () => {
       try {
         await ensureWikiOpen(context, panel);
         panel.show('graph');
@@ -249,7 +249,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ----------------------------- Perguntar à Wiki --------------------------- */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.ask', async () => {
+    vscode.commands.registerCommand('openllm.ask', async () => {
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isWikiFolder(kb))) {
@@ -285,7 +285,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ---------------------------------- Lint --------------------------------- */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.lint', async () => {
+    vscode.commands.registerCommand('openllm.lint', async () => {
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isWikiFolder(kb))) {
@@ -307,14 +307,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ---------------------------- Configurar Modelo --------------------------- */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.configure', () => {
+    vscode.commands.registerCommand('openllm.configure', () => {
       panel.show('settings');
     })
   );
 
   /* --------------------------- Atualizar árvore/grafo ----------------------- */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.refresh', async () => {
+    vscode.commands.registerCommand('openllm.refresh', async () => {
       try {
         await ensureWikiOpen(context, panel);
         await panel.refreshAll();
@@ -328,7 +328,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ------------------------------ Abrir página ----------------------------- */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.openPage', async (pagePath?: unknown) => {
+    vscode.commands.registerCommand('openllm.openPage', async (pagePath?: unknown) => {
       try {
         if (typeof pagePath !== 'string' || !pagePath.trim()) {
           return;
@@ -350,7 +350,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ---------------------- Reanalisar pasta (botão lateral) ----------------- */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.reanalyze', async () => {
+    vscode.commands.registerCommand('openllm.reanalyze', async () => {
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isWikiFolder(kb))) {
@@ -374,7 +374,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   /* ------------------------ Abrir pasta da wiki (lateral) ------------------ */
   context.subscriptions.push(
-    vscode.commands.registerCommand('axon.openKbFolder', async () => {
+    vscode.commands.registerCommand('openllm.openKbFolder', async () => {
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isDirectory(kb))) {

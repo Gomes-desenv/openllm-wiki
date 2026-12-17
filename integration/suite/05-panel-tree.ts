@@ -4,50 +4,50 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { suite } from '../harness';
-import { closeWebviewPanels, getAxonExtension, sleep, waitFor, webviewTabs } from '../context';
+import { closeWebviewPanels, getOpenLlmExtension, sleep, waitFor, webviewTabs } from '../context';
 
-function axonTabs(): { label: string; viewType: string }[] {
-  return webviewTabs().filter((t) => t.viewType === 'axon.panel' || t.label === 'Axon Wiki');
+function openllmTabs(): { label: string; viewType: string }[] {
+  return webviewTabs().filter((t) => t.viewType === 'openllm.panel' || t.label === 'OpenLLM Wiki');
 }
 
 export const panelTreeSuite = suite('05 painel e árvore lateral')
   .test('PT-22/PT-23: HTML do painel possui CSP de estilos e fallback noscript', async () => {
-    const extension = getAxonExtension();
+    const extension = getOpenLlmExtension();
     const panelPath = path.join(extension.extensionPath, 'src', 'panel.ts');
     const source = await readFile(panelPath, 'utf8');
     assert.match(source, /style-src \$\{webview\.cspSource\} 'unsafe-inline'/);
     assert.match(source, /<noscript>/);
   })
-  .test('VS-10: axon.openGraph abre (ou reutiliza) um único painel Axon Wiki', async () => {
-    await getAxonExtension().activate();
-    await vscode.commands.executeCommand('axon.openGraph');
-    const found = await waitFor('aba webview do painel Axon Wiki', () => axonTabs()[0], 10_000, 200);
+  .test('VS-10: openllm.openGraph abre (ou reutiliza) um único painel OpenLLM Wiki', async () => {
+    await getOpenLlmExtension().activate();
+    await vscode.commands.executeCommand('openllm.openGraph');
+    const found = await waitFor('aba webview do painel OpenLLM Wiki', () => openllmTabs()[0], 10_000, 200);
     assert.ok(found, 'painel não apareceu entre as abas de webview');
-    assert.equal(axonTabs().length, 1, `esperava 1 painel Axon Wiki; há ${axonTabs().length}`);
+    assert.equal(openllmTabs().length, 1, `esperava 1 painel OpenLLM Wiki; há ${openllmTabs().length}`);
   }, 20_000)
-  .test('VS-10b: axon.openPanel reutiliza o mesmo painel em vez de duplicar', async () => {
-    await vscode.commands.executeCommand('axon.openPanel');
+  .test('VS-10b: openllm.openPanel reutiliza o mesmo painel em vez de duplicar', async () => {
+    await vscode.commands.executeCommand('openllm.openPanel');
     await sleep(600);
-    assert.equal(axonTabs().length, 1, 'openPanel não deveria criar um segundo painel');
+    assert.equal(openllmTabs().length, 1, 'openPanel não deveria criar um segundo painel');
   }, 20_000)
   .test('VS-11: comando de foco do container da árvore executa sem erro', async () => {
-    await vscode.commands.executeCommand('workbench.view.extension.axon');
-    const pkg = getAxonExtension().packageJSON as { contributes?: { views?: Record<string, { id: string; type?: string }[]>; viewsWelcome?: { view: string; contents: string }[] } };
-    const views = pkg.contributes?.views?.axon ?? [];
-    assert.ok(views.some((v) => v.id === 'axon.explorer' && (v.type ?? 'tree') === 'tree'), 'view axon.explorer do tipo tree ausente');
-    assert.ok((pkg.contributes?.viewsWelcome ?? []).some((w) => w.view === 'axon.explorer'));
+    await vscode.commands.executeCommand('workbench.view.extension.openllm');
+    const pkg = getOpenLlmExtension().packageJSON as { contributes?: { views?: Record<string, { id: string; type?: string }[]>; viewsWelcome?: { view: string; contents: string }[] } };
+    const views = pkg.contributes?.views?.openllm ?? [];
+    assert.ok(views.some((v) => v.id === 'openllm.explorer' && (v.type ?? 'tree') === 'tree'), 'view openllm.explorer do tipo tree ausente');
+    assert.ok((pkg.contributes?.viewsWelcome ?? []).some((w) => w.view === 'openllm.explorer'));
   }, 20_000)
-  .test('VS-14: menus dependentes de axon.hasWiki estão declarados', () => {
-    const pkg = getAxonExtension().packageJSON as { contributes?: { menus?: Record<string, { command: string; when?: string }[]> } };
+  .test('VS-14: menus dependentes de openllm.hasWiki estão declarados', () => {
+    const pkg = getOpenLlmExtension().packageJSON as { contributes?: { menus?: Record<string, { command: string; when?: string }[]> } };
     const menus = pkg.contributes?.menus ?? {};
     const titleMenus = menus['view/title'] ?? [];
-    for (const id of ['axon.ask', 'axon.lint']) {
+    for (const id of ['openllm.ask', 'openllm.lint']) {
       const item = titleMenus.find((m) => m.command === id);
       assert.ok(item, `${id} deveria estar em view/title`);
-      assert.match(item.when ?? '', /axon\.hasWiki/, `${id} deveria depender de axon.hasWiki`);
+      assert.match(item.when ?? '', /openllm\.hasWiki/, `${id} deveria depender de openllm.hasWiki`);
     }
     const palette = menus.commandPalette ?? [];
-    assert.ok(palette.some((m) => m.command === 'axon.refresh' && /axon\.hasWiki/.test(m.when ?? '')), 'axon.refresh deveria ser ocultado na paleta sem wiki');
+    assert.ok(palette.some((m) => m.command === 'openllm.refresh' && /openllm\.hasWiki/.test(m.when ?? '')), 'openllm.refresh deveria ser ocultado na paleta sem wiki');
   })
   .test('fecha painéis de webview abertos pela suíte', async () => {
     await closeWebviewPanels();

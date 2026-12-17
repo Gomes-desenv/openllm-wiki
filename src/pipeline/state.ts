@@ -1,5 +1,5 @@
 /**
- * Estado persistido da wiki em `.axon/state.json`.
+ * Estado persistido da wiki em `.openllm/state.json`.
  * Guarda origem, domínio, modelo, último resultado, perguntas sugeridas,
  * contradições e temas. Nunca guarda chaves de API.
  */
@@ -15,7 +15,7 @@ export interface StateTheme {
   path: string;
 }
 
-export interface AxonState {
+export interface OpenLlmState {
   version: 1;
   kbPath?: string;
   sourceRoot: string;
@@ -36,18 +36,26 @@ export interface AxonState {
 }
 
 export function stateFilePath(kbPath: string): string {
-  return path.join(path.resolve(kbPath), '.axon', 'state.json');
+  return path.join(path.resolve(kbPath), '.openllm', 'state.json');
 }
 
+const legacyStateFilePath = (kbPath: string): string => path.join(path.resolve(kbPath), '.axon', 'state.json');
+
 /** Lê o estado; devolve `null` se não existir ou estiver inválido. */
-export async function readState(kbPath: string): Promise<AxonState | null> {
+export async function readState(kbPath: string): Promise<OpenLlmState | null> {
   try {
-    const text = await fs.readFile(stateFilePath(kbPath), 'utf8');
+    let text: string;
+    try {
+      text = await fs.readFile(stateFilePath(kbPath), 'utf8');
+    } catch {
+      // Existing wikis from earlier versions remain readable; subsequent writes use .openllm/.
+      text = await fs.readFile(legacyStateFilePath(kbPath), 'utf8');
+    }
     const data = JSON.parse(text) as unknown;
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       return null;
     }
-    const record = data as Partial<AxonState>;
+    const record = data as Partial<OpenLlmState>;
     if (typeof record.sourceRoot !== 'string' || !record.sourceRoot) {
       return null;
     }
@@ -89,7 +97,7 @@ export async function readState(kbPath: string): Promise<AxonState | null> {
 }
 
 /** Grava o estado de forma atômica. */
-export async function writeState(kbPath: string, state: AxonState): Promise<void> {
+export async function writeState(kbPath: string, state: OpenLlmState): Promise<void> {
   const fileAbs = stateFilePath(kbPath);
   await fs.mkdir(path.dirname(fileAbs), { recursive: true });
   const temp = `${fileAbs}.${process.pid}.${Date.now()}.tmp`;
@@ -97,7 +105,7 @@ export async function writeState(kbPath: string, state: AxonState): Promise<void
   await fs.rename(temp, fileAbs);
 }
 
-/** Verifica se a pasta contém uma wiki válida (`.axon/state.json`). */
+/** Verifica se a pasta contém uma wiki válida (`.openllm/state.json`). */
 export async function isWikiFolder(kbPath: string): Promise<boolean> {
   const state = await readState(kbPath);
   return state !== null;
@@ -123,12 +131,12 @@ export async function kbInfoFromState(kbPath: string, pageCount: number): Promis
 }
 
 /** Cria/atualiza campos pontuais do estado (usado por ask/lint). */
-export async function patchState(kbPath: string, patch: Partial<AxonState>): Promise<AxonState | null> {
+export async function patchState(kbPath: string, patch: Partial<OpenLlmState>): Promise<OpenLlmState | null> {
   const existing = await readState(kbPath);
   if (!existing) {
     return null;
   }
-  const next: AxonState = {
+  const next: OpenLlmState = {
     ...existing,
     ...patch,
     version: 1,
@@ -139,7 +147,7 @@ export async function patchState(kbPath: string, patch: Partial<AxonState>): Pro
 }
 
 /** Resumo do provedor atual registrado no estado (para exibição). */
-export function providerLabelFromState(state: AxonState | null): { provider: ProviderId | ''; model: string } {
+export function providerLabelFromState(state: OpenLlmState | null): { provider: ProviderId | ''; model: string } {
   if (!state) {
     return { provider: '', model: '' };
   }
