@@ -1,0 +1,35 @@
+{
+  "overview_markdown": "# Nota Fiscal Fácil\n\nSistema de emissão e consulta de notas fiscais de serviço, com identificação por hash e cliente HTTP com timeout.\n\n## Conexões\n\nO módulo [[Cliente HTTP]] implementa o [[Timeout explícito]] e é usado por [[Nota Fiscal Fácil]]. O [[Registro em memória]] depende de [[Idempotência por hash]].\n\n## Risco\n\nA página [[Página Que Não Existe]] foi citada por engano.\n\n| Aspecto | Situação |\n|---|---|\n| Persistência | Em memória |\n| Timeout | 5 segundos |",
+  "themes": [
+    {
+      "title": "Fluxo de emissão",
+      "summary": "Da entrada de dados ao registro da nota.",
+      "markdown": "# Fluxo de emissão\n\n1. Validação do valor.\n2. Cálculo do hash.\n3. Registro em memória.\n\nVeja [[Nota Fiscal Fácil]]."
+    },
+    {
+      "title": "Resiliência de rede",
+      "summary": "Timeouts e erros legíveis no cliente HTTP.",
+      "markdown": "# Resiliência de rede\n\nO [[Cliente HTTP]] usa timeout explícito e repassa o status em erro legível."
+    }
+  ],
+  "key_findings": [
+    "O identificador da nota é o hash dos dados, o que torna a emissão idempotente.",
+    "O cliente HTTP limita a espera a cinco segundos.",
+    "As notas vivem apenas em memória na versão atual.",
+    "O README sugere armazenamento, mas não há persistência durável."
+  ],
+  "risks": [
+    "Perda de todas as notas ao reiniciar o processo.",
+    "A chave de API trafega no cabeçalho Authorization e precisa de transporte seguro."
+  ],
+  "open_questions": [
+    "Onde as notas serão persistidas?",
+    "Qual o comportamento ao emitir a mesma nota duas vezes?"
+  ],
+  "suggested_questions": [
+    "Como uma nota é emitida?",
+    "Por que o cliente HTTP usa timeout?",
+    "O que se perde ao reiniciar o sistema?",
+    "Qual é o risco de segurança na chave de API?"
+  ]
+}

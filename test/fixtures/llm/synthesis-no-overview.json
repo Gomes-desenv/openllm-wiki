@@ -1,0 +1,9 @@
+{
+  "themes": [
+    { "title": "Tema 1", "summary": "Sem visão geral.", "markdown": "# Tema 1\n\nTexto." }
+  ],
+  "key_findings": ["Uma descoberta."],
+  "risks": [],
+  "open_questions": [],
+  "suggested_questions": ["Pergunta?"]
+}

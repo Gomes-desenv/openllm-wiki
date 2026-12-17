@@ -1,0 +1,28 @@
+Analisei os arquivos do lote e segue o resultado em JSON, conforme pedido.
+
+{
+  "sources": [
+    {
+      "id": "F1",
+      "title": "guia.md",
+      "summary": "Guia de uso com emissão, consulta por período e limites.",
+      "key_points": ["Valor mínimo de um centavo.", "Timeout de cinco segundos."],
+      "importance": 3
+    }
+  ],
+  "entities": [],
+  "concepts": [
+    {
+      "name": "Consulta por período",
+      "kind": "feature",
+      "description": "Filtra notas entre duas datas.",
+      "details": ["Formato AAAA-MM-DD."],
+      "sources": ["F1"]
+    }
+  ],
+  "relations": [],
+  "contradictions": [],
+  "open_questions": []
+}
+
+Espero que ajude. Se precisar de mais detalhes, posso aprofundar.

@@ -1,0 +1,7 @@
+{
+  "object": "list",
+  "data": [
+    { "id": "gpt-4o-mini", "object": "model", "owned_by": "system" },
+    { "id": "llama3.1:8b", "object": "model", "owned_by": "library" }
+  ]
+}

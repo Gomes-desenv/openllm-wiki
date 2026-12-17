@@ -1,0 +1,356 @@
+{
+  "name": "axon-wiki",
+  "displayName": "Axon Wiki — LLM Wiki & Grafo",
+  "description": "Transforme qualquer pasta em uma wiki viva em Markdown, gerada por IA, com leitor integrado e grafo de conexões no estilo Obsidian.",
+  "version": "0.1.0",
+  "publisher": "cerebro-studio",
+  "author": {
+    "name": "Gomes-desenv"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gomes-desenv/axon-wiki.git"
+  },
+  "homepage": "https://github.com/Gomes-desenv/axon-wiki#readme",
+  "bugs": {
+    "url": "https://github.com/Gomes-desenv/axon-wiki/issues"
+  },
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Machine Learning",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "llm",
+    "wiki",
+    "knowledge base",
+    "graph",
+    "obsidian",
+    "markdown",
+    "ai",
+    "karpathy",
+    "second brain"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onView:axon.explorer"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "A extensão apenas lê os arquivos da pasta escolhida e grava a wiki dentro dela; não executa código do workspace. As chamadas à IA só acontecem quando você inicia uma geração ou faz uma pergunta."
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "axon",
+          "title": "Axon Wiki",
+          "icon": "media/axon-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "axon": [
+        {
+          "id": "axon.explorer",
+          "name": "Wiki",
+          "type": "tree"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "axon.explorer",
+        "contents": "Nenhuma wiki encontrada neste workspace ainda.\n[Gerar Wiki de uma Pasta](command:axon.generateWiki)\n[Configurar Modelo de IA](command:axon.configure)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "axon.generateWiki",
+        "title": "Gerar Wiki da Pasta...",
+        "category": "Axon",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "axon.openPanel",
+        "title": "Abrir Wiki e Grafo",
+        "category": "Axon",
+        "icon": "$(book)"
+      },
+      {
+        "command": "axon.openGraph",
+        "title": "Abrir Grafo",
+        "category": "Axon",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "axon.ask",
+        "title": "Perguntar à Wiki",
+        "category": "Axon",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "axon.lint",
+        "title": "Verificar Saúde da Wiki (Lint)",
+        "category": "Axon",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "axon.configure",
+        "title": "Configurar Modelo de IA",
+        "category": "Axon",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "axon.refresh",
+        "title": "Atualizar Árvore e Grafo",
+        "category": "Axon",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "axon.reanalyze",
+        "title": "Reanalisar Pasta Atual",
+        "category": "Axon",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "axon.openKbFolder",
+        "title": "Abrir Pasta da Wiki",
+        "category": "Axon",
+        "icon": "$(folder-opened)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "axon.generateWiki",
+          "when": "view == axon.explorer",
+          "group": "inline@1"
+        },
+        {
+          "command": "axon.openGraph",
+          "when": "view == axon.explorer",
+          "group": "inline@2"
+        },
+        {
+          "command": "axon.ask",
+          "when": "view == axon.explorer && axon.hasWiki",
+          "group": "inline@3"
+        },
+        {
+          "command": "axon.configure",
+          "when": "view == axon.explorer",
+          "group": "inline@4"
+        },
+        {
+          "command": "axon.lint",
+          "when": "view == axon.explorer && axon.hasWiki",
+          "group": "1_overflow@1"
+        },
+        {
+          "command": "axon.refresh",
+          "when": "view == axon.explorer",
+          "group": "1_overflow@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "axon.generateWiki",
+          "when": "explorerResourceIsFolder",
+          "group": "7_modification@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "axon.refresh",
+          "when": "axon.hasWiki"
+        },
+        {
+          "command": "axon.reanalyze",
+          "when": "axon.hasWiki"
+        },
+        {
+          "command": "axon.openKbFolder",
+          "when": "axon.hasWiki"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Axon Wiki",
+      "properties": {
+        "axon.provider": {
+          "type": "string",
+          "enum": [
+            "vscode-lm",
+            "openai",
+            "anthropic",
+            "gemini"
+          ],
+          "enumDescriptions": [
+            "Usa um modelo já disponível no VS Code (Language Model API).",
+            "Endpoint compatível com OpenAI (OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio...).",
+            "API da Anthropic (Claude).",
+            "API do Google Gemini."
+          ],
+          "default": "vscode-lm",
+          "scope": "machine",
+          "markdownDescription": "Provedor de IA usado para gerar a wiki. As chaves de API ficam guardadas no cofre seguro do VS Code (SecretStorage), nunca neste arquivo."
+        },
+        "axon.vscodeModel": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Modelo do VS Code Language Model API no formato `vendor/id` (por exemplo `copilot/gpt-4o`). Vazio escolhe o primeiro modelo disponível."
+        },
+        "axon.openai.baseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "scope": "machine",
+          "description": "URL base do endpoint compatível com OpenAI (ex.: http://localhost:11434/v1 para Ollama)."
+        },
+        "axon.openai.model": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Nome do modelo no provedor compatível com OpenAI."
+        },
+        "axon.anthropic.baseUrl": {
+          "type": "string",
+          "default": "https://api.anthropic.com",
+          "scope": "machine",
+          "description": "URL base da API da Anthropic."
+        },
+        "axon.anthropic.model": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Nome do modelo Claude."
+        },
+        "axon.gemini.baseUrl": {
+          "type": "string",
+          "default": "https://generativelanguage.googleapis.com/v1beta",
+          "scope": "machine",
+          "description": "URL base da API do Google Gemini."
+        },
+        "axon.gemini.model": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Nome do modelo Gemini."
+        },
+        "axon.outputLanguage": {
+          "type": "string",
+          "enum": [
+            "pt-BR",
+            "en",
+            "es"
+          ],
+          "enumDescriptions": [
+            "Português do Brasil",
+            "English",
+            "Español"
+          ],
+          "default": "pt-BR",
+          "scope": "window",
+          "description": "Idioma das páginas, resumos e respostas gerados pela IA."
+        },
+        "axon.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 1,
+          "scope": "window",
+          "description": "Criatividade do modelo (0 = mais preciso e estável; 1 = mais criativo)."
+        },
+        "axon.maxOutputTokens": {
+          "type": "number",
+          "default": 4096,
+          "minimum": 256,
+          "maximum": 64000,
+          "scope": "window",
+          "description": "Limite de tokens de saída por chamada ao modelo."
+        },
+        "axon.maxFiles": {
+          "type": "number",
+          "default": 300,
+          "minimum": 1,
+          "maximum": 2000,
+          "scope": "window",
+          "description": "Número máximo de arquivos incluídos na análise por execução."
+        },
+        "axon.maxFileBytes": {
+          "type": "number",
+          "default": 524288,
+          "minimum": 4096,
+          "scope": "window",
+          "description": "Tamanho máximo, em bytes, de cada arquivo lido (arquivos maiores são ignorados)."
+        },
+        "axon.maxFileChars": {
+          "type": "number",
+          "default": 24000,
+          "minimum": 1000,
+          "scope": "window",
+          "description": "Quantidade máxima de caracteres de cada arquivo enviada ao modelo por lote."
+        },
+        "axon.maxTotalChars": {
+          "type": "number",
+          "default": 1200000,
+          "minimum": 10000,
+          "scope": "window",
+          "description": "Orçamento total de caracteres de conteúdo enviados ao modelo por execução."
+        },
+        "axon.batchChars": {
+          "type": "number",
+          "default": 48000,
+          "minimum": 4000,
+          "scope": "window",
+          "description": "Tamanho aproximado, em caracteres, de cada lote de arquivos analisado pelo modelo."
+        },
+        "axon.excludeGlobs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "window",
+          "description": "Padrões glob adicionais de arquivos ou pastas a ignorar na varredura (ex.: **/*.snap, docs/legacy/**)."
+        },
+        "axon.wikiFolderName": {
+          "type": "string",
+          "default": "axon-wiki",
+          "pattern": "^[^/\\\\:*?\"<>|]+$",
+          "scope": "window",
+          "description": "Nome da pasta criada dentro da pasta selecionada para guardar a wiki."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && vsce package --no-dependencies",
+    "test": "echo \"Use os scripts de teste definidos pela QA\" && exit 1"
+  },
+  "dependencies": {
+    "d3-force": "^3.0.0",
+    "markdown-it": "^14.1.0",
+    "yaml": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/d3-force": "^3.0.10",
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "^22.10.0",
+    "@types/vscode": "1.95.0",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

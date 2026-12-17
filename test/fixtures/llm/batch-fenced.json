@@ -1,0 +1,26 @@
+```json
+{
+  "sources": [
+    {
+      "id": "[F1]",
+      "title": "README",
+      "summary": "Visão geral do sistema de notas.",
+      "key_points": ["Emite e consulta notas."],
+      "importance": 4
+    }
+  ],
+  "entities": [
+    {
+      "name": "Nota Fiscal Fácil",
+      "kind": "product",
+      "description": "Sistema de exemplo.",
+      "details": ["Foco em prestadores pequenos."],
+      "sources": ["[F1]"]
+    }
+  ],
+  "concepts": [],
+  "relations": [],
+  "contradictions": [],
+  "open_questions": ["Qual o plano de persistência?"]
+}
+```

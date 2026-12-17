@@ -1,0 +1,88 @@
+{
+  "sources": [
+    {
+      "id": "[F1]",
+      "title": "README",
+      "summary": "Visão geral do sistema.",
+      "key_points": ["Emite notas."],
+      "importance": 9
+    }
+  ],
+  "entities": [
+    {
+      "name": "Cliente HTTP",
+      "kind": "module",
+      "description": "Fala com a API.",
+      "sources": ["[F1]"]
+    },
+    {
+      "name": "Cliente HTTP",
+      "kind": "module",
+      "description": "Versão duplicada com descrição mais longa do mesmo módulo, para testar a mescla por slug.",
+      "sources": ["[F2]"]
+    },
+    {
+      "name": "api",
+      "kind": "module",
+      "description": "Mesmo nome em caixa diferente.",
+      "sources": ["[F3]"]
+    },
+    {
+      "name": "API",
+      "kind": "module",
+      "description": "Outra variação de caixa.",
+      "sources": ["[F4]"]
+    }
+  ],
+  "concepts": [
+    {
+      "name": "Cliente HTTP",
+      "kind": "pattern",
+      "description": "Conceito com mesmo nome de uma entidade.",
+      "sources": ["[F1]"]
+    }
+  ],
+  "relations": [
+    {
+      "from": "Cliente HTTP",
+      "from_kind": "entity",
+      "to": "Entidade Inexistente",
+      "to_kind": "entity",
+      "type": "uses",
+      "description": "Ponta inexistente, deve ser ignorada.",
+      "sources": ["[F1]"]
+    },
+    {
+      "from": "Cliente HTTP",
+      "from_kind": "entity",
+      "to": "Timeout explícito",
+      "to_kind": "concept",
+      "type": "calls_asynchronously",
+      "description": "Tipo desconhecido, deve virar relates_to.",
+      "sources": ["[F1]"]
+    },
+    {
+      "from": "Cliente HTTP",
+      "from_kind": "entity",
+      "to": "Timeout explícito",
+      "to_kind": "concept",
+      "type": "implements",
+      "description": "Relação válida.",
+      "sources": ["[F1]", "[F2]", "[F2]"]
+    },
+    {
+      "from": "Cliente HTTP",
+      "from_kind": "entity",
+      "to": "Timeout explícito",
+      "to_kind": "concept",
+      "type": "implements",
+      "description": "Relação válida.",
+      "sources": ["[F1]", "[F2]", "[F2]"]
+    }
+  ],
+  "contradictions": [
+    { "about": "Persistência", "description": "Uma.", "sources": ["[F1]"] },
+    { "about": "Persistência", "description": "Uma.", "sources": ["[F1]"] }
+  ],
+  "open_questions": ["Pergunta repetida?", "Pergunta repetida?", ""]
+}

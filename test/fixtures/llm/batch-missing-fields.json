@@ -1,0 +1,51 @@
+{
+  "sources": [
+    {
+      "id": "[F1]",
+      "title": "config/app.yaml",
+      "summary": "Configuração de ambiente com porta e timeout.",
+      "key_points": "porta 8787; nível de log info",
+      "importance": "alta"
+    },
+    {
+      "id": "[F9]",
+      "title": "arquivo-que-nao-existe.md",
+      "summary": "Referência inválida de propósito.",
+      "key_points": ["nada"],
+      "importance": 3
+    }
+  ],
+  "entities": [
+    {
+      "name": "   ",
+      "kind": "module",
+      "description": "Sem nome útil, deve ser descartada.",
+      "sources": ["[F1]"]
+    },
+    {
+      "name": "Configuração de ambiente",
+      "kind": "config",
+      "description": "Arquivo YAML com porta, URL da API e nível de log.",
+      "details": "Porta 8787 e log em info.",
+      "sources": ["[F1]"]
+    }
+  ],
+  "concepts": [
+    {
+      "kind": "topic",
+      "description": "Conceito sem nome, deve ser descartado.",
+      "sources": ["[F1]"]
+    }
+  ],
+  "relations": [
+    {
+      "from": "Configuração de ambiente",
+      "to": "Cliente HTTP",
+      "type": "uses",
+      "description": "A configuração define a URL usada pelo cliente.",
+      "sources": ["[F1]"]
+    }
+  ],
+  "contradictions": [],
+  "open_questions": "deveria ser uma lista, não uma string"
+}

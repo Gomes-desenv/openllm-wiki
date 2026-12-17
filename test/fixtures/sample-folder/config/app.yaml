@@ -1,0 +1,9 @@
+ambiente: desenvolvimento
+porta: 8787
+api:
+  baseUrl: http://localhost:8787
+  timeoutMs: 5000
+registro:
+  maximoEmMemoria: 10000
+log:
+  nivel: info

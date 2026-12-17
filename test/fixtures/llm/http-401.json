@@ -1,0 +1,7 @@
+{
+  "error": {
+    "message": "Incorrect API key provided: sk-teste-NAO-e-uma-chave-real. You can find your API key at ...",
+    "type": "invalid_request_error",
+    "code": "invalid_api_key"
+  }
+}

@@ -1,0 +1,407 @@
+# Runbook de testes — Axon Wiki
+
+Este documento descreve a infraestrutura de testes da extensão **Axon Wiki**
+(`cerebro-studio.axon-wiki`), entregue pela QA na Fase 1 e usada na Fase 2 para
+validar `src/` de verdade.
+
+- Plano de testes, matriz de casos (`SC`, `DM`, `RW`, `PR`, `JS`, `NR`, `MG`, `WR`,
+  `GR`, `IN`, `CN`, `ER`, `LT`, `RT`, `PV`, `LM`, `ING`, `PT`, `TR`, `VS`, `E2E`,
+  `AC`, `PK`, `PF`), severidades e lacunas `L-01..L-26`: `docs/PLANO-QA.md`.
+- Especificação vinculante: `docs/ARQUITETURA.md`.
+- Fixtures e helpers: `test/`. Entrada executada pelo VS Code: `integration/index.ts`.
+
+Nada aqui instala pacotes: usamos o runner nativo do Node (`node --test`), o
+`esbuild` e o `typescript` já presentes em `node_modules`.
+
+---
+
+## 1. Ambiente e caminhos
+
+| Item | Neste ambiente |
+| --- | --- |
+| Node / npm | `C:/Users/User/tools/node-v26.15.0-win-x64/node.exe` e `npm.cmd` (não estão no `PATH`) |
+| VS Code real | `C:/Users/User/AppData/Local/Programs/Microsoft VS Code/Code.exe` (1.151.0 x64; a Fase 1 começou na 1.149.0 e o VS Code se atualizou em 17/12/2026) |
+| Pacotes extras | **nenhum** no projeto Node (sem mocha, sem `@vscode/test-electron`). O harness visual em `scripts/preview/` usa Python + Playwright, fora do Node |
+
+Nos comandos abaixo, `node` significa o caminho completo acima quando o Node não
+estiver no `PATH`:
+
+```powershell
+$node = "C:/Users/User/tools/node-v26.15.0-win-x64/node.exe"
+Set-Location "C:/Users/User/OpenBot/Shared/axon-wiki"
+
+& $node test/run.mjs                                            # unitários + smoke
+& $node node_modules/typescript/bin/tsc -p test/tsconfig.test.json --noEmit
+& $node integration/run.mjs                                     # integração no VS Code real (Fase 2)
+```
+
+O `.gitignore` ignora `out-test/`; `test/` e `integration/` estão no
+`.vscodeignore`, então nada disso vai para o VSIX.
+
+---
+
+## 2. Estrutura
+
+```
+test/
+  fixtures/
+    sample-folder/           # "sistema" de 11 arquivos (software) usada como pasta de origem
+    llm/                     # respostas simuladas do modelo e erros HTTP
+  helpers/
+    paths.ts                 # raiz do repo, fixtures, out-test
+    fake-provider.ts         # LlmProvider roteirizado (streaming, atraso, cancelamento, erro)
+    fake-fetch.ts            # fetch() falso com Response real do Node e respostas prontas
+    fs-cases.ts              # pastas temporárias + casos de borda reais de filesystem
+    assertions.ts            # oráculos: frontmatter YAML, wikilinks, UTF-8 sem BOM/CRLF
+    vscode-stub.ts           # API `vscode` falsa (config, commands, window, webview, watchers)
+  unit/                      # testes com node:test (o smoke atual mora aqui)
+    harness.smoke.test.ts
+  build.mjs                  # esbuild: test/unit/**/*.test.ts -> out-test/unit/*.test.mjs
+  run.mjs                    # compila e executa node --test
+  tsconfig.test.json         # typecheck de test/ e integration/ (noEmit)
+integration/
+  build.mjs                  # esbuild: integration/index.ts -> out-test/integration/index.js
+  index.ts                   # entrada do Extension Host: exporta run(testsRoot, callback)
+  harness.ts                 # mini runner (sem mocha): suítes, timeout por teste, resultados
+  context.ts                 # utilitários dentro do Extension Host (workspace, config, abas, espera)
+  fake-llm-server.ts         # servidor HTTP local OpenAI-compatível em 127.0.0.1
+  shared.ts                  # estado e limpezas compartilhadas entre suítes
+  suite/
+    01-activation.ts         # VS-02, VS-04, VS-04b (extensão ativa, manifesto, ícone)
+    02-commands.ts           # VS-03, PT-24, VS-01 (comandos registrados no VS Code)
+    03-settings.ts           # VS-04c, VS-04d (padrões e escopo das configurações)
+    04-generate.ts           # VS-05, ING-01/02, RW-02/07, WR-05/06/08/11/12/13, GR-08/16, VS-07, IN-02, VS-06
+    05-panel-tree.ts         # VS-10, VS-10b, VS-11, VS-14 (painel único, container, menus)
+    06-lint-refresh.ts       # VS-08, LT-09/10/11, VS-09, WR-09 (lint sem IA, refresh do grafo)
+    index.ts                 # ordem das suítes
+  run.mjs                    # build da extensão + bundle + lança o Code.exe + relatório
+docs/TESTES.md               # este runbook
+```
+
+---
+
+## 3. Testes unitários e de contrato (`test/`)
+
+### 3.1 Como rodar
+
+```powershell
+& $node test/run.mjs              # compila tudo e roda todos os arquivos
+& $node test/run.mjs cache        # só arquivos cujo caminho contém "cache"
+& $node test/build.mjs            # só compila (útil para depurar erro de build)
+```
+
+O exit code é o do `node --test` (0 = tudo passou).
+
+### 3.2 Como funciona o build
+
+`test/build.mjs` usa `esbuild` para empacotar **cada** `test/unit/**/*.test.ts`
+como ESM (`out-test/unit/*.test.mjs`, Node ≥ 22, sourcemap inline). Regras:
+
+- `vscode` é aliasado para `test/helpers/vscode-stub.ts`. Assim, um módulo de
+  `src/` que importa `vscode` roda no Node puro.
+- `yaml`, `markdown-it` e `d3-force` ficam externos e são resolvidos de
+  `node_modules` em runtime.
+- O bundle é autocontido; por isso os testes de contrato podem importar
+  `../../src/...` diretamente (Fase 2), sem etapa de build prévia de `src/`.
+- Importar `src/types.ts` é seguro em qualquer fase: é só tipos.
+
+Limitação conhecida: só é possível testar módulos de `src/` que não dependam de
+API de navegador (`document`, `window`) fora dos pontos cobertos pelo stub — os
+módulos puros da webview (`graph.ts`, `markdown.ts`, `icons.ts`) podem ser
+testados com o stub; lógica de DOM real fica para o harness de preview (E2E).
+
+### 3.3 Convenção para novos testes (Fase 2)
+
+- Um arquivo por área da matriz: ex. `test/unit/scanner.test.ts` (cobre `SC-01..`),
+  `test/unit/prompts.test.ts` (`PR-*`), `test/unit/state.test.ts` (`TR-*`).
+- Nome do teste começa pelo ID da matriz: `test('SC-03: ignora node_modules e .git', ...)`.
+- Sempre feche recursos: `fs-cases` cria pastas em `os.tmpdir()` e `t.after(() => removeDir(dir))`.
+- Casos de borda de filesystem usam `addEdgeCases(root)` (`test/helpers/fs-cases.ts`),
+  que cria: binário com NUL (`bin/disfarcado.ts`), extensão desconhecida, lockfiles,
+  minificados, pastas excluídas (`.git`, `node_modules`, `dist`, `out`, `coverage`,
+  `.vscode`, `vendor`, `target`, `__pycache__`, `.venv`, `axon-wiki/...`), arquivos
+  de `maxFileBytes` e `maxFileBytes + 1`, nomes Unicode/espaço/`#`/`%`/emoji,
+  vazios, BOM+CRLF, UTF-16LE, `dup/a/index.md` e `dup/b/index.md`, `wiki` dentro da
+  pasta analisada, 30 níveis, nome longo, arquivos somente leitura, injeção de prompt
+  no conteúdo, links de diretório (junction), link de arquivo, anel de links,
+  `N` arquivos extras (`manyFiles`). Os links são criados em melhor esforço: o
+  teste verifica `edge.dirLinks`/`edge.fileLinks` e pula com diagnóstico se o
+  ambiente negar.
+- `treeHashes(root)` (de `fs-cases.ts`) é o oráculo de "pasta original intacta":
+  capture antes de gerar a wiki, recalcule depois ignorando `axon-wiki/` e compare.
+- Configuração do stub: `vscode.__state.reset()` antes de cada teste e
+  `vscode.workspace.getConfiguration('axon').update('provider', 'openai', ...)`
+  (`__state.configUpdates` registra as escritas).
+- Para `activate(context)` unitário: `vscode.createFakeContext()` devolve
+  `subscriptions`, `secrets`, `workspaceState`, `globalState`, `extensionUri`.
+- `FakeLlmProvider` (`script` de passos: texto, `{ text, tokens, delayMs }`,
+  `{ error, message }`, `{ hang: true }`, `{ throw }`, `{ raw }`) grava todas as
+  chamadas em `provider.calls` (system, user, maxOutputTokens, temperature, aborted)
+  e emite `onToken`. Sem resposta roteirizada lança `FakeLlmError('unexpected-call')`.
+- `createFakeFetch(responders)` grava URL, método, headers, body e `signal.aborted`;
+  presets: `openAiCompletion`, `openAiCompletionParts`, `anthropicCompletion`,
+  `geminiCompletion`, `jsonResponse`, `textResponse`, `httpErrorResponse(401|403|429|5xx)`,
+  `networkFailure`, `hang`, `delayed(ms, next)`, `sequence(...)`.
+
+### 3.4 Fixtures
+
+- `test/fixtures/sample-folder/` — 11 arquivos com conteúdo realista (domínio
+  `software`, 4 arquivos de código). Nunca edite a fixture durante um teste: copie
+  com `makeSampleWorkspace()`.
+- `test/fixtures/llm/` — respostas para roteirizar o modelo:
+  `batch-ok.json`, `batch-fenced.json` (cercado por ```` ```json ````),
+  `batch-prose.json` (texto antes/depois e ids sem colchetes), `batch-trailing-commas.json`,
+  `batch-invalid.json`, `batch-invalid-2.json`, `batch-missing-fields.json`,
+  `batch-bad-relations.json`, `synthesis-ok.json`, `synthesis-6-themes.json`,
+  `synthesis-no-overview.json`, `query-answer.md`, `models-openai.json`,
+  `models-anthropic.json`, `models-gemini.json`, `http-401.json`, `http-429.json`,
+  `http-500.json`, `http-not-json.txt`.
+
+Os JSONs "sujos" (`batch-fenced`, `batch-prose`, `batch-trailing-commas`,
+`batch-invalid*`) são intencionalmente inválidos para `JSON.parse` — o smoke test
+prova isso.
+
+### 3.5 Estado atual (17/12/2026)
+
+`node test/run.mjs` → 11 testes, 11 aprovados (fixtures, fake provider, fake fetch,
+casos de borda de filesystem, oráculos de frontmatter/wikilinks, stub do `vscode`).
+`tsc -p test/tsconfig.test.json --noEmit` → exit 0. O smoke não importa `src/`; os
+testes de contrato dos módulos reais de `src/` entram na Fase 2 (ver §3.3).
+
+---
+
+## 4. Integração no VS Code real (`integration/`)
+
+### 4.1 Como rodar
+
+```powershell
+& $node integration/run.mjs                          # tudo
+& $node integration/run.mjs --only=04                # só a suíte 04 (substring: "suíte > teste")
+& $node integration/run.mjs --only="WR-13"           # um teste específico
+& $node integration/run.mjs --timeout=420000         # tempo máximo (padrão 300000 ms)
+& $node integration/run.mjs --keep                   # preserva o perfil temporário
+& $node integration/run.mjs --skip-build             # não roda node esbuild.js (usa out/extension.js atual)
+& $node integration/run.mjs --verbose                # ecoa toda a saída do Code.exe
+```
+
+Pré-requisito: `src/extension.ts` deve existir e compilar (`node esbuild.js` gera
+`out/extension.js`). Na Fase 1 o backend ainda estava em construção; na Fase 2 o
+`run.mjs` faz o build da extensão e o bundle da integração automaticamente. Use
+`--skip-build` para rodar sobre o `out/extension.js` já compilado.
+
+Variáveis de ambiente opcionais: `AXON_VSCODE_EXE` (caminho do `Code.exe`),
+`AXON_IT_TIMEOUT_MS`, `AXON_TEST_ONLY`.
+
+Exit codes do `run.mjs`:
+
+| Código | Significado |
+| --- | --- |
+| 0 | relatório gravado, 0 falhas, 0 rejeições não tratadas, exit 0 do VS Code |
+| 1 | teste(s) falharam, tempo esgotado, relatório ausente ou exit ≠ 0 |
+| 2 | ambiente/build: VS Code não encontrado, `esbuild.js` falhou, bundle falhou |
+| 3 | VS Code bloqueado pelo atualizador (`Code is currently being updated` / mutex `vscode-updating`) — não é bug da extensão |
+
+O relatório fica em `out-test/integration-report.json`:
+
+```json
+{
+  "startedAt": "...",
+  "finishedAt": "...",
+  "vscodeVersion": "1.149.0",
+  "only": null,
+  "counts": { "passed": 0, "failed": 0, "skipped": 0 },
+  "unhandled": [],
+  "results": [{ "suite": "04 geração de wiki (provedor OpenAI falso)", "name": "WR-13: ...", "status": "passed", "durationMs": 123 }]
+}
+```
+
+### 4.2 O que o `run.mjs` faz
+
+1. Localiza o `Code.exe` (`AXON_VSCODE_EXE`, caminho padrão do Windows/macOS/Linux).
+2. Roda `node esbuild.js` (a menos que `--skip-build`).
+3. Empacota `integration/index.ts` → `out-test/integration/index.js` (CJS, external `vscode`).
+4. Cria um **perfil temporário e isolado** em `os.tmpdir()/axon-it-*`:
+   `user-data/`, `extensions/` e uma pasta de trabalho com a cópia da fixture.
+   Nada das configurações ou extensões do seu VS Code é tocado.
+5. Executa:
+   `Code.exe --extensionDevelopmentPath=<repo> --extensionTestsPath=<repo>/out-test/integration/index.js
+   --user-data-dir=<tmp>/user-data --extensions-dir=<tmp>/extensions --disable-extensions
+   --disable-workspace-trust --disable-telemetry --disable-updates --skip-welcome
+   --skip-release-notes --disable-gpu --new-window <tmp>/workspace`
+6. Remove `ELECTRON_RUN_AS_NODE`/`VSCODE_IPC_HOOK_CLI` do ambiente (se o comando for
+   chamado de dentro de um terminal do VS Code, o `Code.exe` rodaria como Node).
+7. Entrega o relay `AXON_REPO_ROOT`, `AXON_TEST_REPORT`, `AXON_TEST_ONLY`, acompanha
+   stdout/stderr, respeita o timeout (mata a árvore de processos com `taskkill /T /F`)
+   e imprime o relatório, rejeições não tratadas e linhas de erro com "axon" no
+   `exthost.log` (até 25).
+8. Se a execução falhar com relatório, preserva o perfil temporário e imprime o
+   caminho para diagnóstico (`--keep` preserva sempre).
+
+O mesmo entrypoint serve para depurar pelo VS Code. A configuração **Extension Tests**
+em `.vscode/launch.json` já aponta `--extensionTestsPath=${workspaceFolder}/out-test/integration/index.js`
+com `preLaunchTask: npm: build`. Para F5, rode antes `node integration/build.mjs`
+(gera o bundle da integração) e `node esbuild.js` (ou deixe a task rodar); o perfil
+usado será o do seu VS Code, diferente do perfil isolado do `run.mjs`.
+
+### 4.3 Como as suítes conversam com a extensão
+
+- Ativação: `getAxonExtension().activate()` (não depende de abrir a view).
+- Geração: `vscode.commands.executeCommand('axon.generateWiki', vscode.Uri.file(workspace))`.
+  O workspace de teste é uma cópia de `sample-folder` em `os.tmpdir()/axon-qa-integration/`.
+- Provedor de IA: a suíte 04 configura, no perfil temporário,
+  `axon.provider = openai`, `axon.openai.baseUrl = http://127.0.0.1:<porta>/v1`,
+  `axon.openai.model = axon-fake-model`. A URL local dispensa chave de API, então
+  o caminho real do provedor HTTP é exercitado **sem nenhum gancho em `src/`**.
+- O servidor `FakeOpenAiServer` (`integration/fake-llm-server.ts`) roda dentro do
+  Extension Host em `127.0.0.1` (porta efêmera) e responde:
+  - `GET /v1/models` → lista com `axon-fake-model`;
+  - `POST /v1/chat/completions` → classifica o prompt pelo conteúdo do usuário:
+    - tem marcadores `=== ARQUIVO [F1]: caminho ===` → resposta de lote (default:
+      uma fonte por arquivo, entidade "Sistema de exemplo", conceito "Fluxo principal",
+      relação `contains`);
+    - menciona síntese / `overview_markdown` → resposta de síntese (default: overview
+      com `[[Sistema de exemplo]]`, `[[Fluxo principal]]` e um link inválido proposital
+      `[[Página Inexistente de QA]]`, 2 temas, achados, riscos, perguntas sugeridas);
+    - caso contrário → resposta de consulta em texto.
+  - `server.mode` força erros: `http-401`, `http-403`, `http-429`, `http-500`,
+    `http-503`, `invalid-json`, `no-content`, `hang`.
+  - `server.behavior` sobrescreve as respostas (`batches`, `synthesis`, `query`);
+    `server.requests` / `server.chatRequests` gravam tudo (headers, corpo, URL).
+  - `parsePromptFiles(prompt)` e `classifyPrompt(prompt)` são exportados para
+    inspeção nos testes.
+
+  **Acoplamento consciente:** a classificação depende do formato de prompt da
+  especificação (`=== ARQUIVO [F1]: caminho ===`, bloco de síntese com
+  `overview_markdown`). Se o formato mudar em `src/`, atualize
+  `fake-llm-server.ts` (e/ou o teste falhará com "esperava ao menos 1 lote + 1 síntese").
+
+### 4.4 Suítes (ordem importa: 04 gera a wiki; 05 e 06 dependem dela)
+
+| Suíte | Casos | O que valida |
+| --- | --- | --- |
+| 01 ativação e manifesto | VS-02, VS-04, VS-04b | extensão presente e ativa; `main` = `./out/extension.js`; container `axon`, view `axon.explorer`, chaves de configuração e `viewsWelcome`; ícone declarado existe em `media/` |
+| 02 comandos | VS-03, PT-24, VS-01 | 7 comandos públicos + `axon.openPage` registrados; comandos chamáveis pela paleta |
+| 03 configurações | VS-04c, VS-04d | padrões do manifesto iguais à especificação; escopo `machine` nas configurações sensíveis; leitura/escrita no perfil de teste |
+| 04 geração | VS-05, ING-01/02, RW-02/07, WR-05/06/08/11/12/13, GR-08/16, VS-07, IN-02/VS-06 | gera a wiki completa via comando com Uri: 8 arquivos obrigatórios, manifesto com 11 fontes e `raw/` de cada uma, pasta original intacta (hashes), 11 páginas de fonte + entidades + conceitos + sínteses, `index.md` com `fontes: N`, overview com frontmatter, wikilink inválido sanitizado, `graph.json` com 1 nó por página de conteúdo (`index.md` e `log.md` ficam fora, ARQUITETURA §3.5) e arestas válidas, painel webview aberto, 2ª execução sem mudanças = 0 chamadas ao modelo e `reused: true`, `log.md` com frontmatter `type: log`, corpo iniciado em `# Log de operações`, append-only com 2 entradas de ingestão, nenhum segredo em `.axon/` nem `index.md` |
+| 05 painel e árvore | VS-10, VS-10b, VS-11, VS-14 | `axon.openGraph` abre 1 painel `axon.panel`/"Axon Wiki"; `axon.openPanel` reutiliza; foco no container `workbench.view.extension.axon` sem erro; view `tree` e menus com `axon.hasWiki` |
+| 06 lint e refresh | VS-08, LT-09/10/11, VS-09, WR-09 | `axon.lint` grava `.axon/lint.md` com data, anexa `## [data] lint \| Verificação de saúde` ao log sem reescrevê-lo e não chama o modelo; `axon.refresh` recalcula `graph.json` (removido antes) com nós e arestas; `schema.md`/`purpose.md` permanecem |
+
+Os IDs remetem à matriz de `docs/PLANO-QA.md`.
+
+### 4.5 Limitações desta integração
+
+- **Não usa mocha nem `@vscode/test-electron`**: o runner é `integration/harness.ts`
+  (sequencial, timeout por teste, resultado JSON). Não há retries por teste nem
+  cobertura; `before/after` são feitos por um teste comum da própria suíte.
+- Só roda no VS Code instalado (1.151.0 neste ambiente), não na versão mínima
+  declarada (`^1.95.0`). Matriz completa em 1.95 exige outra instalação do VS Code
+  (aprovação pendente).
+- O `fake-llm-server.ts` é OpenAI-compatível; Anthropic, Gemini e `vscode-lm`
+  dependem de testes unitários/de contrato (stub e `fake-fetch`), não desta suíte.
+- Sem E2E de webview dentro do VS Code (cliques, renderização do grafo, zoom, busca):
+  a interface é verificada pelo harness de preview em `scripts/preview/`
+  (`verify.py` e `shoot.py`, Python + Playwright, fora do VS Code) e a suíte 04 só
+  confere que a aba do painel abriu dentro do Extension Host.
+- O perfil é temporário e descartável; nada persiste entre execuções (bom para
+  isolamento; o cache entre execuções é testado dentro da mesma suíte).
+- Suítes dependem de detalhes da especificação (nomes de arquivos, formato do log,
+  campos de `state.json`/`RunResult`, mensagens de `viewsWelcome`, menus). Mudanças
+  deliberadas nesses contratos exigem atualizar a suíte e registrar em `PLANO-QA`.
+- Tempo de execução observado: cerca de 12 a 15 s no total (sobe um VS Code com
+  perfil limpo); o timeout padrão do `run.mjs` é 300 s.
+
+### 4.6 Histórico de execução e o bloqueio do atualizador (resolvido)
+
+Na entrega da Fase 1, o instalador do VS Code (`CodeSetup-stable-b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97`)
+estava em execução desde 08:27 e segurava o mutex `vscode-updating`; qualquer
+tentativa de abrir o `Code.exe` terminava com:
+
+```
+Error: Code is currently being updated. Please wait for the update to complete before launching.
+```
+
+O `integration/run.mjs` detecta essa mensagem e sai com código 3 + orientação, para
+não confundir com falha de teste. **Resolvido em 17/12/2026:** o instalador terminou,
+o VS Code passou a reportar 1.151.0 e a integração rodou pela primeira vez.
+
+**Primeira execução (09:25):** 27 passou, 2 falhou. As duas falhas eram suposições
+do próprio teste, corrigidas em `integration/suite/04-generate.ts`:
+
+1. `GR-08/GR-16` esperava 1 nó por página `.md` (18). O contrato (ARQUITETURA §3.5)
+   exclui `index.md` e `log.md` do grafo: são 16 nós de conteúdo. O teste agora
+   compara os nós com as páginas de conteúdo e verifica que as meta páginas ficam fora.
+2. `WR-08` esperava que `log.md` começasse literalmente com `# Log de operações`.
+   O arquivo tem frontmatter YAML (`type: log`, conforme §2.1) antes do título; o
+   teste agora exige o frontmatter e confere o início do corpo. Fica registrada a
+   ambiguidade de redação entre §2.1 e §2.2 da ARQUITETURA (ver `PLANO-QA.md`).
+
+**Reexecução:** `29 passou, 0 falhou, 0 pulado`, exit 0, 14,4 s, no VS Code 1.151.0
+(perfil temporário isolado, `--skip-build` sobre o `out/extension.js` compilado).
+Relatório em `out-test/integration-report.json`.
+
+---
+
+## 5. VSIX
+
+`README.md`, `media/icon.png` e `media/axon-activity.svg` existem desde 17/12/2026
+(L-15 resolvida para o pacote). O `.vscodeignore` deixou de excluir
+`media/screenshots/**` para que as imagens do README apareçam na página da extensão
+no VS Code e no Marketplace (PKG-06); o VSIX cresceu cerca de 6,3 MB por causa disso.
+
+```powershell
+& "C:/Users/User/tools/node-v26.15.0-win-x64/npm.cmd" run build
+& "C:/Users/User/tools/node-v26.15.0-win-x64/npx.cmd" vsce package --no-dependencies --no-rewrite-relative-links
+# instalação em perfil isolado, sem tocar no VS Code do usuário:
+& "C:/Users/User/AppData/Local/Programs/Microsoft VS Code/bin/code.cmd" --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --install-extension axon-wiki-0.1.0.vsix
+& "C:/Users/User/AppData/Local/Programs/Microsoft VS Code/bin/code.cmd" --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --list-extensions --show-versions
+```
+
+**Executado em 17/12/2026 (09:25):** `vsce package --no-dependencies --no-rewrite-relative-links`
+gerou `axon-wiki-0.1.0.vsix` com 42 arquivos e cerca de 6,9 MB (inclui `README.md`,
+`LICENSE`, `CHANGELOG.md`, `out/extension.js`, `media/webview.js`, `media/webview.css`,
+`media/icon.png`, `media/axon-activity.svg` e as 31 capturas de `media/screenshots/`;
+não inclui `src/`, `test/`, `integration/`, `docs/`, `scripts/`, `node_modules/`,
+`out-test/`). O VSIX foi instalado no perfil do usuário com
+`code --install-extension axon-wiki-0.1.0.vsix --force` e o `README.md` instalado ficou
+idêntico ao do repositório (mesmo hash), com `media/screenshots/` presente.
+
+**Por que `--no-rewrite-relative-links`:** sem a flag, o `vsce` reescreve as imagens
+relativas do README para `https://github.com/Gomes-desenv/axon-wiki/raw/HEAD/...`.
+Enquanto o repositório não estiver publicado, isso deixa as imagens quebradas na
+página da extensão instalada pelo VSIX. Com a flag, o README continua apontando para
+`media/...` e o VS Code resolve as imagens da própria pasta da extensão. O script
+`package` do `package.json` ainda não passa a flag (pedido ao Sênior).
+
+Observação de empacotamento (PKG-04): `package.json` chama `npm run build` sem
+`--production`, então `out/extension.js` e `media/webview.js` vão com sourcemap
+inline e sem minificação; para a release, rode `node esbuild.js --production` antes
+de `vsce package` (decisão do Sênior). Conferir sempre com `vsce ls --no-dependencies`
+e com a listagem do zip.
+
+---
+
+## 6. Evidências e relato de bugs (Fase 2)
+
+- Todo bug sai com: ID (`BUG-<ÁREA>-<nn>`), caso da matriz, severidade
+  (S1–S4, ver `PLANO-QA.md`), ambiente (`VS Code 1.149.0`, Windows, Node 26),
+  passos, esperado × obtido, evidência (trecho de `out-test/integration-report.json`,
+  linha do `exthost.log` ou caminho do artefato) e suspeita de causa (opcional).
+- Unitários: anexar nome do teste, mensagem do assert e, se útil, o arquivo em
+  `out-test/unit/`.
+- Integração: anexar a entrada relevante do relatório e a saída do `run.mjs`; em
+  falha, o perfil temporário fica em `os.tmpdir()/axon-it-*` (log do exthost em
+  `user-data/logs/**/exthost/exthost.log`).
+- Resultado de execução completa: resumo `N passou, M falhou, K pulado` + exit code.
+- A QA não corrige `src/`; cada bug volta para o responsável com a evidência acima.
+
+---
+
+## 7. Decisões e aprovações pendentes (resumo)
+
+| Pedido | Para quê | Estado |
+| --- | --- | --- |
+| Scripts em `package.json` (`test`, `test:unit`, `test:integration`, `typecheck:test`) | atalhos oficiais; hoje `scripts.test` é um stub que falha | aguardando aprovação (QA não edita `package.json`) |
+| `mocha` + `@vscode/test-electron` (opcional) | runner padrão do mercado, cobertura e multi-versão do VS Code (1.95) | opcional; a infra atual funciona sem |
+| `playwright` + harness de preview do webview | E2E de painel, grafo, busca e "Perguntar à Wiki" | o harness visual já existe em `scripts/preview/` (Python + Playwright); E2E dentro do webview real do VS Code não está automatizado |
+| VS Code 1.95.x portátil em pasta de teste | validar `engines.vscode ^1.95.0` | aguardando aprovação de download |
+| Build de produção no empacotamento (`node esbuild.js --production`) | remover sourcemap inline e minificar o VSIX (PKG-04) | decisão do Sênior |

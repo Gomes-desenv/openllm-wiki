@@ -1,0 +1,1 @@
+Desculpe, não consegui estruturar a resposta. Segue um resumo em texto: o arquivo app.ts valida o valor da nota, gera o identificador pelo hash e guarda tudo em memória. Não há persistência durável nesta versão.

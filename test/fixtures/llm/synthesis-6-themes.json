@@ -1,0 +1,17 @@
+{
+  "overview_markdown": "# Visão geral\n\nResumo.",
+  "themes": [
+    { "title": null, "summary": "ignorado", "markdown": "# A" },
+    { "title": "Tema sem markdown", "summary": "deve ser descartado" },
+    { "title": "Tema 1", "summary": "Primeiro tema válido.", "markdown": "# Tema 1\n\nTexto um." },
+    { "title": "Tema 2", "summary": "Segundo tema válido.", "markdown": "# Tema 2\n\nTexto dois." },
+    { "title": "Tema 3", "summary": "Terceiro tema válido.", "markdown": "# Tema 3\n\nTexto três." },
+    { "title": "Tema 4", "summary": "Quarto tema válido.", "markdown": "# Tema 4\n\nTexto quatro." },
+    { "title": "Tema 5", "summary": "Quinto tema válido.", "markdown": "# Tema 5\n\nTexto cinco." },
+    { "title": "Tema 6 (excedente)", "summary": "Deve ser cortado.", "markdown": "# Tema 6\n\nTexto seis." }
+  ],
+  "key_findings": ["Uma descoberta.", "Outra descoberta."],
+  "risks": ["Um risco."],
+  "open_questions": ["Uma pergunta."],
+  "suggested_questions": ["Uma?", "Duas?", "Três?", "Quatro?", "Cinco?", "Seis?", "Sete?"]
+}

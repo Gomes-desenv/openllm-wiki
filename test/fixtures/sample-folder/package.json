@@ -1,0 +1,14 @@
+{
+  "name": "nota-fiscal-facil",
+  "version": "1.4.2",
+  "private": true,
+  "description": "Emissao e consulta de notas fiscais de servico para pequenos prestadores.",
+  "main": "src/app.ts",
+  "scripts": {
+    "start": "node --experimental-strip-types src/app.ts",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "zod": "^3.23.0"
+  }
+}

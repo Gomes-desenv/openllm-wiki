@@ -1,0 +1,119 @@
+{
+  "sources": [
+    {
+      "id": "[F1]",
+      "title": "README",
+      "summary": "Apresenta o sistema de notas fiscais, a estrutura de pastas e como executar.",
+      "key_points": [
+        "Emite, armazena e consulta notas fiscais de serviço.",
+        "O hash SHA-256 identifica cada nota.",
+        "A pasta config/ guarda configuração de ambiente."
+      ],
+      "importance": 5
+    },
+    {
+      "id": "[F2]",
+      "title": "app.ts",
+      "summary": "Ponto de entrada que valida o valor e registra a nota em memória.",
+      "key_points": [
+        "emitirNota rejeita valor menor ou igual a zero.",
+        "O identificador vem do hash de prestador, tomador e valor.",
+        "consultarNota lê o mapa em memória."
+      ],
+      "importance": 5
+    },
+    {
+      "id": "[F3]",
+      "title": "client.ts",
+      "summary": "Cliente HTTP com timeout por AbortController e erro legível por status.",
+      "key_points": [
+        "Timeout padrão de cinco segundos.",
+        "Envia a chave em Authorization quando configurada.",
+        "Lança erro com o status quando a API falha."
+      ],
+      "importance": 4
+    }
+  ],
+  "entities": [
+    {
+      "name": "Cliente HTTP",
+      "kind": "module",
+      "description": "Módulo responsável por falar com a API de notas, com timeout e erro legível.",
+      "details": [
+        "Usa AbortController para limitar a espera.",
+        "Expõe enviarNota e listarNotas."
+      ],
+      "sources": ["[F3]"]
+    },
+    {
+      "name": "Registro em memória",
+      "kind": "data-store",
+      "description": "Mapa que guarda as notas emitidas durante a vida do processo.",
+      "details": ["Perde o conteúdo ao reiniciar."],
+      "sources": ["[F2]"]
+    },
+    {
+      "name": "Nota Fiscal Fácil",
+      "kind": "product",
+      "description": "Sistema de exemplo para emitir e consultar notas de serviço.",
+      "details": ["Foco em pequenos prestadores."],
+      "sources": ["[F1]"]
+    }
+  ],
+  "concepts": [
+    {
+      "name": "Idempotência por hash",
+      "kind": "principle",
+      "description": "Os mesmos dados de entrada geram o mesmo identificador, evitando duplicidade.",
+      "details": ["Dispensa sequência numérica coordenada entre instâncias."],
+      "sources": ["[F2]", "[F1]"]
+    },
+    {
+      "name": "Timeout explícito",
+      "kind": "pattern",
+      "description": "Toda chamada externa tem limite de espera e cancelamento.",
+      "details": ["Evita requisição pendurada quando a rede falha."],
+      "sources": ["[F3]"]
+    }
+  ],
+  "relations": [
+    {
+      "from": "Cliente HTTP",
+      "from_kind": "entity",
+      "to": "Timeout explícito",
+      "to_kind": "concept",
+      "type": "implements",
+      "description": "O cliente aplica timeout por AbortController.",
+      "sources": ["[F3]"]
+    },
+    {
+      "from": "Nota Fiscal Fácil",
+      "from_kind": "entity",
+      "to": "Cliente HTTP",
+      "to_kind": "entity",
+      "type": "contains",
+      "description": "O produto inclui o módulo de cliente HTTP.",
+      "sources": ["[F1]", "[F3]"]
+    },
+    {
+      "from": "Registro em memória",
+      "from_kind": "entity",
+      "to": "Idempotência por hash",
+      "to_kind": "concept",
+      "type": "depends_on",
+      "description": "A chave do registro é o hash dos dados.",
+      "sources": ["[F2]"]
+    }
+  ],
+  "contradictions": [
+    {
+      "about": "Persistência das notas",
+      "description": "O README sugere armazenamento, mas a implementação guarda tudo em memória e perde ao reiniciar.",
+      "sources": ["[F1]", "[F2]"]
+    }
+  ],
+  "open_questions": [
+    "Onde as notas serão persistidas na próxima versão?",
+    "Qual o comportamento esperado ao emitir a mesma nota duas vezes?"
+  ]
+}

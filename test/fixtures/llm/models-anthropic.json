@@ -1,0 +1,7 @@
+{
+  "data": [
+    { "id": "claude-3-5-haiku-20241022", "type": "model", "display_name": "Claude 3.5 Haiku" },
+    { "id": "claude-sonnet-4-20250514", "type": "model", "display_name": "Claude Sonnet 4" }
+  ],
+  "has_more": false
+}
