@@ -57,6 +57,7 @@ export const SETTING_DEFAULTS = {
   batchChars: 48_000,
   excludeGlobs: [] as string[],
   wikiFolderName: 'axon-wiki',
+  outputRoot: '',
 } as const;
 
 /** Chaves de escopo "machine" (gravadas em Global). */
@@ -69,6 +70,7 @@ const MACHINE_KEYS = [
   'anthropic.model',
   'gemini.baseUrl',
   'gemini.model',
+  'outputRoot',
 ] as const;
 
 /** Chaves de escopo "window" (limites/idioma; Workspace se houver, senão Global). */
@@ -204,6 +206,7 @@ export async function getPublicSettings(secrets: vscode.SecretStorage): Promise<
     batchChars: clampNumber(config.get<unknown>('batchChars', SETTING_DEFAULTS.batchChars), SETTING_DEFAULTS.batchChars, 4000, 500_000),
     excludeGlobs: cleanStringList(config.get<unknown>('excludeGlobs', SETTING_DEFAULTS.excludeGlobs)),
     wikiFolderName: sanitizeFolderName(cleanString(folderRaw, SETTING_DEFAULTS.wikiFolderName), SETTING_DEFAULTS.wikiFolderName),
+    outputRoot: cleanString(config.get<unknown>('outputRoot', SETTING_DEFAULTS.outputRoot)),
     secretStatus: await readSecretStatus(secrets),
   };
   return settings;
@@ -300,6 +303,9 @@ export async function saveSettings(request: SaveSettingsRequest, secrets: vscode
   }
   if (req.wikiFolderName !== undefined) {
     updates.push({ key: 'wikiFolderName', value: sanitizeFolderName(cleanString(req.wikiFolderName), SETTING_DEFAULTS.wikiFolderName), target: windowTarget });
+  }
+  if (req.outputRoot !== undefined) {
+    updates.push({ key: 'outputRoot', value: cleanString(req.outputRoot), target: global });
   }
 
   // ------------------------------ persistência ------------------------------

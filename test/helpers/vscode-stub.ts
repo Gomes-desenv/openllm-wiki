@@ -158,6 +158,37 @@ export class EventEmitter<T> {
   }
 }
 
+export class CancellationTokenSource {
+  private cancelled = false;
+  private readonly emitter = new EventEmitter<void>();
+  readonly token: {
+    readonly isCancellationRequested: boolean;
+    readonly onCancellationRequested: (listener: Listener<void>) => Disposable;
+  };
+
+  constructor() {
+    const source = this;
+    this.token = {
+      get isCancellationRequested(): boolean {
+        return source.cancelled;
+      },
+      onCancellationRequested: this.emitter.event
+    };
+  }
+
+  cancel(): void {
+    if (this.cancelled) {
+      return;
+    }
+    this.cancelled = true;
+    this.emitter.fire(undefined);
+  }
+
+  dispose(): void {
+    this.emitter.dispose();
+  }
+}
+
 export class Uri {
   readonly scheme: string;
   readonly path: string;

@@ -420,8 +420,9 @@ def test_ask_and_lint(browser):
     page.wait_for_timeout(200)
     check(page.locator("#ask-overlay .ask-drawer").count() == 0, "Esc fecha a consulta")
 
-    page.click("#topbar-ask-btn")
-    page.wait_for_timeout(250)
+    page.evaluate("() => window.postMessage({ type: 'tab', tab: 'wiki', openAsk: true }, '*')")
+    page.wait_for_selector("#ask-overlay .ask-drawer", timeout=2500)
+    check(page.locator("#ask-overlay .ask-drawer").is_visible(), "mensagem do comando axon.ask abre a gaveta")
     page.fill("#ask-input", "Quais são os pontos únicos de falha do checkout?")
     check(not page.locator("#ask-submit").is_disabled(), "botão Perguntar habilita com texto")
     page.click("#ask-submit")

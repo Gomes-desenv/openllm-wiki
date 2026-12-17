@@ -328,16 +328,25 @@
           "pattern": "^[^/\\\\:*?\"<>|]+$",
           "scope": "window",
           "description": "Nome da pasta criada dentro da pasta selecionada para guardar a wiki."
+        },
+        "axon.outputRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Pasta central opcional onde novas wikis serão organizadas por projeto. Deixe vazio para criar a wiki dentro da pasta analisada."
         }
       }
     }
   },
   "scripts": {
     "build": "node esbuild.js",
+    "build:production": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
-    "package": "npm run build && vsce package --no-dependencies",
-    "test": "echo \"Use os scripts de teste definidos pela QA\" && exit 1"
+    "test": "node test/run.mjs",
+    "test:integration": "node integration/run.mjs",
+    "test:types": "tsc -p test/tsconfig.test.json --noEmit",
+    "package": "node esbuild.js --production && vsce package --no-dependencies --no-rewrite-relative-links"
   },
   "dependencies": {
     "d3-force": "^3.0.0",

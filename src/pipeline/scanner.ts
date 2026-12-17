@@ -29,6 +29,56 @@ export const DEFAULT_SCAN_LIMITS = {
 const LOCKFILE_NAMES = new Set<string>(Array.from(LOCKFILES, (name) => name.toLowerCase()));
 const MINIFIED_RE = /\.min\.(js|css|mjs|cjs)$|\.map$/i;
 
+/** Arquivos e pastas de segredo ignorados por padrão para não copiar chaves para raw/ nem enviá-las à IA. */
+const SECRET_DIR_NAMES = new Set(['.ssh', '.aws', '.gnupg', '.kube']);
+const SECRET_FILE_NAMES = new Set([
+  '.npmrc',
+  '.netrc',
+  '.pypirc',
+  '.htpasswd',
+  '.pgpass',
+  '.git-credentials',
+  '.dockercfg',
+  'credentials.json',
+  'service-account.json',
+  'serviceaccount.json',
+  'secrets.json',
+  'secrets.yaml',
+  'secrets.yml',
+]);
+const SECRET_EXTENSIONS = new Set(['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.ppk', '.kdbx', '.ovpn', '.gpg', '.pgp']);
+const ENV_TEMPLATE_RE = /\.env\.(example|sample|template|dist)$/i;
+
+/**
+ * Detecta arquivos que costumam conter segredos (.env, chaves privadas, credenciais).
+ * Modelos públicos como .env.example e .env.sample continuam sendo analisados.
+ */
+export function isSecretFile(relPath: string, fileName?: string): boolean {
+  const base = (fileName ?? relPath.split('/').pop() ?? '').toLowerCase();
+  const lowerPath = relPath.replace(/\\/g, '/').toLowerCase();
+  const segments = lowerPath.split('/');
+  if (segments.some((segment) => SECRET_DIR_NAMES.has(segment))) {
+    return true;
+  }
+  if (lowerPath.endsWith('.docker/config.json')) {
+    return true;
+  }
+  if (base === '.env' || (base.startsWith('.env.') && !ENV_TEMPLATE_RE.test(base))) {
+    return true;
+  }
+  if (SECRET_FILE_NAMES.has(base)) {
+    return true;
+  }
+  if (SECRET_EXTENSIONS.has(path.extname(base))) {
+    return true;
+  }
+  // Chaves privadas SSH (id_rsa, id_ed25519 etc.); a chave pública .pub não é segredo.
+  if (/^id_(rsa|dsa|ecdsa|ed25519)(\.|$)/.test(base) && !base.endsWith('.pub')) {
+    return true;
+  }
+  return false;
+}
+
 /** Extensões conhecidas: idioma, grupo e prioridade de leitura. */
 interface ExtInfo {
   language: string;
@@ -307,6 +357,10 @@ export async function scanFolder(root: string, options: Partial<ScanOptions> = {
         if (ALWAYS_IGNORED_DIRS.has(lowerName) || lowerName === opts.wikiFolderName?.toLowerCase()) {
           continue;
         }
+        if (SECRET_DIR_NAMES.has(lowerName) || lowerName === '.docker') {
+          skipped.push({ path: relPosix, reason: 'secret' });
+          continue;
+        }
         if (excludedAbs.has(path.resolve(abs).toLowerCase())) {
           continue;
         }
@@ -332,6 +386,10 @@ export async function scanFolder(root: string, options: Partial<ScanOptions> = {
       }
       if (MINIFIED_RE.test(lowerName)) {
         skipped.push({ path: relPosix, reason: 'minified' });
+        continue;
+      }
+      if (isSecretFile(relPosix, entry.name)) {
+        skipped.push({ path: relPosix, reason: 'secret' });
         continue;
       }
       if (matchesAnyGlob(relPosix, opts.excludeGlobs)) {

@@ -1,7 +1,11 @@
 # Revisão antecipada — Fase 1
 
+> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+
 **Data:** 17/12/2026 · **Revisor:** Revisor Extensão VS Code · **Alvo:** Axon Wiki v0.1.0 (em construção)
 **Companheiro:** `docs/REVISAO-CHECKLIST.md` (itens verificáveis por prioridade; este relatório aponta o que já dá para antecipar).
+
+> **Registro histórico:** esta revisão foi feita antes da implementação da Fase 2. Os achados abaixo descrevem aquele estágio e não são uma avaliação final da versão atual; consulte a arquitetura, o plano de QA e os testes para o estado documentado do produto.
 
 ## 0. Escopo, método e parecer antecipado
 

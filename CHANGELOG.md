@@ -14,4 +14,5 @@ Todas as mudanças notáveis do Axon Wiki são registradas neste arquivo. O form
 - Painel dark neon com leitor de wiki, backlinks, busca, resultados da execução e grafo de conexões no estilo Obsidian (filtros, grupos, exibição e forças).
 - Comandos de consulta ("Perguntar à Wiki") e revisão de saúde (Lint).
 - Árvore nativa "Axon Wiki" na barra lateral do VS Code.
+- Exclusão padrão de arquivos e pastas comuns de credenciais antes de copiar fontes ou enviá-las ao provedor de IA.
 - Testes unitários e de integração, documentação completa e licença MIT.

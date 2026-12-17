@@ -1,5 +1,7 @@
 # Estudo de base: LLM Wiki, grafo do Obsidian e a extensão Axon Wiki
 
+> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+
 **Data:** 17 de dezembro de 2026  
 **Escopo:** origens e estrutura do padrão *LLM Wiki* de Andrej Karpathy, implementações de referência, o Graph View do Obsidian, APIs do VS Code e as decisões que orientam o Axon Wiki.
 
@@ -11,7 +13,7 @@
 2. **O valor está na acumulação.** Referências cruzadas, contradições e sínteses já estão prontas quando a pergunta chega; cada nova fonte enriquece o conjunto em vez de recomeçar do zero.
 3. **O Obsidian Graph View** é a interface que torna essa teia visível: nós são notas, linhas são links, o tamanho do nó cresce com o número de referências, e o usuário pode filtrar, agrupar por cor, ajustar forças físicas (centro, repulsão, atração, distância), dar zoom, arrastar e clicar para abrir a nota.
 4. **No ecossistema** (mais de 3.700 repositórios já em setembro de 2026, segundo o levantamento de referência) destacam-se implementações que adicionam ingestão em duas etapas, cache por hash SHA-256, fila persistente, detecção de comunidades, grafo de conhecimento e acabamento de produto. O Axon Wiki aproveita essas lições sem perder a simplicidade do padrão.
-5. **A lacuna que o Axon Wiki ocupa:** não existe uma extensão para VS Code que una, em um só lugar, a geração automática da wiki a partir de *qualquer pasta* (com foco em sistemas), o padrão de pastas do conceito, um leitor de wiki com backlinks e um grafo visual fiel ao Obsidian, com apresentação dark neon profissional e assinatura discreta da Cérebro Studio.
+5. **O posicionamento do Axon Wiki:** unir, em uma extensão para VS Code, a geração automática de uma wiki a partir de *qualquer pasta* (com foco em sistemas), o padrão de pastas do conceito, um leitor com backlinks e um grafo inspirado no Obsidian, com apresentação dark neon profissional e assinatura discreta da Cérebro Studio.
 
 ---
 
@@ -109,7 +111,7 @@ wiki/
 
 ## 4. O Graph View do Obsidian
 
-**Fontes:** [documentação oficial do Graph View](https://obsidian.md/help/plugins/graph) e a imagem de referência anexada pelo dono ([`image.png`](../Transfers/655eb1d3-67fe-4442-ae41-0df78629f9b1/image.png)), que mostra o tema escuro do Obsidian com o grafo global de um cofre de farmacologia: fundo cinza-azulado escuro, dezenas de nós circulares pequenos em cores por categoria (vermelho, roxo, verde-limão, entre outras), linhas finas e discretas, nomes em texto claro pequeno ao lado dos nós, nó maior nos termos mais referenciados ("α2-Selective Agonists", "Antihypertensive drugs"), barra de título com "Graph view" e, no rodapé, "0 backlinks 0 words 0 characters".
+**Fonte:** [documentação oficial do Graph View](https://obsidian.md/help/plugins/graph).
 
 ### 4.1 Anatomia e comportamento
 
@@ -224,4 +226,3 @@ Como o `vscode.lm` depende de extensões instaladas (neste ambiente não há nen
 - [VS Code API — Language Model](https://code.visualstudio.com/api/extension-guides/ai/language-model) — `selectChatModels`, mensagens, streaming, erros e recomendações de teste.
 - [VS Code API — Webview](https://code.visualstudio.com/api/extension-guides/webview) — CSP, nonce, `localResourceRoots`, passagem de mensagens.
 - [VS Code API — Extension Manifest](https://code.visualstudio.com/api/references/extension-manifest) e [Contribution Points](https://code.visualstudio.com/api/references/contribution-points) — comandos, menus, configurações e views.
-- Imagem de referência do Graph View do Obsidian anexada pelo dono (`image.png`, captura do tema escuro com "Graph view", "0 backlinks 0 words 0 characters").

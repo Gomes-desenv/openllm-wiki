@@ -1,6 +1,8 @@
 // Suíte 05: painel webview (abertura, reutilização) e contribuições da árvore lateral no VS Code real.
 import * as vscode from 'vscode';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import * as path from 'node:path';
 import { suite } from '../harness';
 import { closeWebviewPanels, getAxonExtension, sleep, waitFor, webviewTabs } from '../context';
 
@@ -9,6 +11,13 @@ function axonTabs(): { label: string; viewType: string }[] {
 }
 
 export const panelTreeSuite = suite('05 painel e árvore lateral')
+  .test('PT-22/PT-23: HTML do painel possui CSP de estilos e fallback noscript', async () => {
+    const extension = getAxonExtension();
+    const panelPath = path.join(extension.extensionPath, 'src', 'panel.ts');
+    const source = await readFile(panelPath, 'utf8');
+    assert.match(source, /style-src \$\{webview\.cspSource\} 'unsafe-inline'/);
+    assert.match(source, /<noscript>/);
+  })
   .test('VS-10: axon.openGraph abre (ou reutiliza) um único painel Axon Wiki', async () => {
     await getAxonExtension().activate();
     await vscode.commands.executeCommand('axon.openGraph');

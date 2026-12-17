@@ -463,6 +463,7 @@
     batchChars: 48000,
     excludeGlobs: [],
     wikiFolderName: 'axon-wiki',
+    outputRoot: '',
     secretStatus: { 'vscode-lm': false, openai: true, anthropic: false, gemini: false }
   };
 
@@ -840,6 +841,8 @@
         }
         if (req.outputLanguage) next.outputLanguage = req.outputLanguage;
         if (typeof req.temperature === 'number') next.temperature = req.temperature;
+        if (typeof req.wikiFolderName === 'string') next.wikiFolderName = req.wikiFolderName;
+        if (typeof req.outputRoot === 'string') next.outputRoot = req.outputRoot;
         Object.assign(baseSettings, next);
         window.setTimeout(() => post({ type: 'settings', settings: baseSettings }), 250);
         break;

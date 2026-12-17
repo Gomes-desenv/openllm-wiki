@@ -21,13 +21,14 @@ export const settingsSuite = suite('03 configurações')
     assert.equal(c.get('maxTotalChars'), 1200000);
     assert.equal(c.get('batchChars'), 48000);
     assert.equal(c.get('wikiFolderName'), 'axon-wiki');
+    assert.equal(c.get('outputRoot'), '');
     assert.deepEqual(c.get('excludeGlobs'), []);
     assert.equal(c.get('vscodeModel'), '');
   })
   .test('VS-04d: escopo das configurações sensíveis é machine', () => {
     const pkg = getAxonExtension().packageJSON as { contributes?: { configuration?: { properties: Record<string, { scope?: string }> } } };
     const props = pkg.contributes?.configuration?.properties ?? {};
-    for (const key of ['axon.provider', 'axon.vscodeModel', 'axon.openai.baseUrl', 'axon.anthropic.baseUrl', 'axon.gemini.baseUrl']) {
+    for (const key of ['axon.provider', 'axon.vscodeModel', 'axon.openai.baseUrl', 'axon.anthropic.baseUrl', 'axon.gemini.baseUrl', 'axon.outputRoot']) {
       assert.equal(props[key]?.scope, 'machine', `${key} deveria ter scope machine`);
     }
   })

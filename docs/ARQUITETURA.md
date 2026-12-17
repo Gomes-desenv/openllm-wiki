@@ -1,5 +1,7 @@
 # Arquitetura do Axon Wiki
 
+> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+
 Este documento descreve como a extensão **Axon Wiki — LLM Wiki & Grafo** é organizada, quais contratos os módulos respeitam e como validar cada parte. Ele acompanha o estudo conceitual em [`ESTUDO-LLM-WIKI.md`](ESTUDO-LLM-WIKI.md).
 
 ## 1. Visão geral
@@ -107,7 +109,7 @@ updated: "2026-12-17"
 
 - Percorre a pasta escolhida recursivamente, sem seguir links simbólicos.
 - Ignora sempre: `.git`, `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.cache`, `.vscode`, `.idea`, `.agents`, `.claude`, `.openbot`, `vendor`, `target`, `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `env`, `.vscode-test`, a própria pasta da wiki (por caminho absoluto) e padrões de `axon.excludeGlobs`.
-- Ignora arquivos de lock (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`), minificados (`*.min.js`, `*.min.css`, `*.map`) e binários (extensão desconhecida ou byte NUL nos primeiros 8 KB).
+- Ignora arquivos de lock (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`), minificados (`*.min.js`, `*.min.css`, `*.map`), binários (extensão desconhecida ou byte NUL nos primeiros 8 KB) e **arquivos/pastas de segredo** (`.env` e `.env.*`, exceto modelos `.env.example`/`.env.sample`/`.env.template`/`.env.dist`; `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json`, `service-account.json`, `secrets.json/.yaml/.yml`; chaves privadas `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`; pastas `.ssh/`, `.aws/`, `.gnupg/`, `.kube/`, `.docker/`), registrados com motivo `secret` para nunca irem a `raw/` nem ao modelo.
 - Aceita código, documentos, configuração e dados textuais (lista ampla de extensões + nomes como `Dockerfile`, `Makefile`, `README`, `LICENSE`). A leitura é limitada a `axon.maxFileBytes`; o conteúdo é normalizado para UTF-8 (BOM removido, quebras `\r\n` → `\n`).
 - Ordena por prioridade: documentos de topo (`README*`, `docs/`), código-fonte, configuração, dados; depois caminho alfabético. Aplica `axon.maxFiles` e `axon.maxTotalChars` (padrão 300 arquivos e 1.200.000 caracteres). O que ficar de fora entra em `skipped` com motivo (`limit-files`, `limit-chars`, `binary`, `too-large`, `lockfile`, `minified`, `excluded`, `unreadable`).
 - **Domínio detectado:** proporção de arquivos de código, documentação e configuração/dados.

@@ -1,7 +1,9 @@
 # Plano de QA — Axon Wiki (v0.1.0)
 
+> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+
 **Dona do documento:** QA Extensão VS Code
-**Última atualização:** 2026-12-17 (Fase 1: plano, massa de teste e harness; execução contra `src/` na Fase 2)
+**Última atualização:** 2026-12-17 (Fase 1 concluída; Fase 2 executada contra `src/`)
 **Fontes vinculantes:** [`ARQUITETURA.md`](ARQUITETURA.md), [`ESTUDO-LLM-WIKI.md`](ESTUDO-LLM-WIKI.md), [`src/types.ts`](../src/types.ts), [`package.json`](../package.json)
 
 ---

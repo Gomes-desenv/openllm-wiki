@@ -20,10 +20,12 @@ import type {
   ProviderId,
   ProviderModel,
   PublicSettings,
+  GenerationQueueItem,
   RunResult,
   RunState,
   SaveSettingsRequest,
   WikiPageContent,
+  WikiLibraryItem,
   WikiPageMeta
 } from '../types';
 import { getVsCodeApi, onExtensionMessage, postToExtension } from './api';
@@ -54,6 +56,8 @@ interface SettingsDraft {
   gemini: { baseUrl: string; model: string };
   outputLanguage: OutputLanguage;
   temperature: number;
+  wikiFolderName: string;
+  outputRoot: string;
   apiKeys: Partial<Record<ProviderId, string>>;
   clearKeys: ProviderId[];
 }
@@ -91,6 +95,8 @@ interface PersistedUiState {
 
 interface UiState {
   kb: KbInfo | null;
+  library: WikiLibraryItem[];
+  queue: GenerationQueueItem[];
   pages: WikiPageMeta[];
   graph: { nodes: import('../types').GraphNode[]; edges: import('../types').GraphEdge[]; generatedAt: string };
   run: RunState;
@@ -290,6 +296,8 @@ function draftFromSettings(settings: PublicSettings): SettingsDraft {
     gemini: { ...settings.gemini },
     outputLanguage: settings.outputLanguage,
     temperature: settings.temperature,
+    wikiFolderName: settings.wikiFolderName,
+    outputRoot: settings.outputRoot,
     apiKeys: {},
     clearKeys: []
   };
@@ -306,6 +314,8 @@ function isDraftDirty(draft: SettingsDraft, settings: PublicSettings): boolean {
     draft.gemini.baseUrl !== settings.gemini.baseUrl ||
     draft.gemini.model !== settings.gemini.model ||
     draft.outputLanguage !== settings.outputLanguage ||
+    draft.wikiFolderName !== settings.wikiFolderName ||
+    draft.outputRoot !== settings.outputRoot ||
     Math.abs(draft.temperature - settings.temperature) > 0.0001
   ) {
     return true;
@@ -370,6 +380,7 @@ export class AxonApp {
   private viewWikiEl!: HTMLElement;
   private viewGraphEl!: HTMLElement;
   private viewResultEl!: HTMLElement;
+  private viewWikisEl!: HTMLElement;
   private viewSettingsEl!: HTMLElement;
   private wikiSidebarEl!: HTMLElement;
   private wikiMainEl!: HTMLElement;
@@ -436,6 +447,7 @@ export class AxonApp {
             <div class="graph-root" id="graph-root"></div>
           </section>
           <section class="view view-result" id="view-result" role="tabpanel" aria-labelledby="tab-result" hidden></section>
+          <section class="view view-wikis" id="view-wikis" role="tabpanel" aria-labelledby="tab-wikis" hidden></section>
           <section class="view view-settings" id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden></section>
         </main>
         <div id="ask-overlay"></div>
@@ -459,6 +471,7 @@ export class AxonApp {
     this.viewWikiEl = this.root.querySelector('#view-wiki') as HTMLElement;
     this.viewGraphEl = this.root.querySelector('#view-graph') as HTMLElement;
     this.viewResultEl = this.root.querySelector('#view-result') as HTMLElement;
+    this.viewWikisEl = this.root.querySelector('#view-wikis') as HTMLElement;
     this.viewSettingsEl = this.root.querySelector('#view-settings') as HTMLElement;
     this.wikiSidebarEl = this.root.querySelector('#wiki-sidebar') as HTMLElement;
     this.wikiMainEl = this.root.querySelector('#wiki-main') as HTMLElement;
@@ -499,6 +512,7 @@ export class AxonApp {
       <button type="button" class="tab" role="tab" id="tab-wiki" data-tab="wiki" aria-controls="view-wiki" aria-selected="true" tabindex="0">${icon('book', 15)}<span>Wiki</span></button>
       <button type="button" class="tab" role="tab" id="tab-graph" data-tab="graph" aria-controls="view-graph" aria-selected="false" tabindex="-1">${icon('graph', 15)}<span>Grafo</span><span class="tab-dot" id="tab-run-dot" title="Execução em andamento" hidden></span></button>
       <button type="button" class="tab" role="tab" id="tab-result" data-tab="result" aria-controls="view-result" aria-selected="false" tabindex="-1">${icon('sparkle', 15)}<span>Resultado</span></button>
+      <button type="button" class="tab" role="tab" id="tab-wikis" data-tab="wikis" aria-controls="view-wikis" aria-selected="false" tabindex="-1">${icon('folder', 15)}<span>Wikis</span></button>
       <button type="button" class="tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">${icon('settings', 15)}<span>Ajustes</span></button>
       <div class="tabbar-spacer"></div>
       <span class="tabbar-signature">Cérebro Studio</span>`;
@@ -655,6 +669,29 @@ export class AxonApp {
         }
         break;
       }
+      case 'open-library-folder': {
+        const kbPath = actionEl.dataset.kbPath || '';
+        if (kbPath) {
+          postToExtension({ type: 'openWikiLibraryFolder', kbPath });
+        }
+        break;
+      }
+      case 'browse-output-root':
+        postToExtension({ type: 'chooseOutputRoot' });
+        break;
+      case 'show-wikis':
+        this.setTab('wikis');
+        break;
+      case 'queue-run':
+        postToExtension({ type: 'startRun' });
+        break;
+      case 'cancel-queued-run': {
+        const id = actionEl.dataset.queueId || '';
+        if (id) {
+          postToExtension({ type: 'cancelQueuedRun', id });
+        }
+        break;
+      }
       case 'view-in-graph':
         if (this.state.currentPage) {
           const path = this.state.currentPage.path;
@@ -737,6 +774,13 @@ export class AxonApp {
       case 'open-kb-folder':
         postToExtension({ type: 'openKbFolder' });
         break;
+      case 'open-library-item': {
+        const kbPath = actionEl.dataset.kbPath || '';
+        if (kbPath) {
+          postToExtension({ type: 'openWikiLibraryItem', kbPath });
+        }
+        break;
+      }
       case 'open-schema':
         postToExtension({ type: 'openInEditor', path: 'schema.md' });
         break;
@@ -817,6 +861,16 @@ export class AxonApp {
     }
     if (setting === 'vscodeModel') {
       draft.vscodeModel = value;
+      this.markSettingsDirty();
+      return;
+    }
+    if (setting === 'wikiFolderName') {
+      draft.wikiFolderName = value;
+      this.markSettingsDirty();
+      return;
+    }
+    if (setting === 'outputRoot') {
+      draft.outputRoot = value;
       this.markSettingsDirty();
       return;
     }
@@ -973,6 +1027,19 @@ export class AxonApp {
       case 'wikiUpdated':
         this.handleWikiUpdated(message.kb, message.pages || [], message.graph);
         break;
+      case 'libraryUpdated':
+        this.state.library = message.library || [];
+        this.updateTabs();
+        if (this.state.currentTab === 'wikis') {
+          this.renderWikis();
+        }
+        break;
+      case 'queueUpdated':
+        this.handleQueue(message.queue || []);
+        break;
+      case 'outputRootSelected':
+        this.handleOutputRootSelected(message.path);
+        break;
       case 'run':
         this.handleRun(message.run);
         break;
@@ -1001,7 +1068,7 @@ export class AxonApp {
         this.handleAskPayload(message.payload);
         break;
       case 'tab':
-        this.handleTabMessage(message.tab, message.pagePath);
+        this.handleTabMessage(message.tab, message.pagePath, message.openAsk);
         break;
       case 'notice':
         this.showToast(message.kind, message.message);
@@ -1043,6 +1110,8 @@ export class AxonApp {
     const settings = payload.settings;
     this.state = {
       kb: payload.kb ?? null,
+      library: payload.library ?? [],
+      queue: payload.queue ?? [],
       pages: payload.pages ?? [],
       graph: payload.graph ?? { nodes: [], edges: [], generatedAt: '' },
       run: payload.run ?? emptyRun(),
@@ -1073,7 +1142,7 @@ export class AxonApp {
     this.splashEl.hidden = true;
     this.appEl.hidden = false;
 
-    if (!this.state.kb && this.state.currentTab !== 'settings') {
+    if (!this.state.kb && this.state.currentTab !== 'settings' && this.state.currentTab !== 'wikis') {
       this.state.currentTab = 'wiki';
     }
 
@@ -1201,6 +1270,26 @@ export class AxonApp {
     }
   }
 
+  private handleQueue(queue: GenerationQueueItem[]): void {
+    this.state.queue = Array.isArray(queue) ? queue : [];
+    if (this.state.currentTab === 'result') {
+      this.renderResult();
+    }
+  }
+
+  private handleOutputRootSelected(selectedPath: string): void {
+    if (!selectedPath || !this.state.draft) {
+      return;
+    }
+    this.state.draft.outputRoot = selectedPath;
+    const input = this.viewSettingsEl.querySelector('#set-output-root') as HTMLInputElement | null;
+    if (input) {
+      input.value = selectedPath;
+    }
+    this.markSettingsDirty();
+    input?.focus({ preventScroll: true });
+  }
+
   private handleSettings(settings: PublicSettings): void {
     this.state.settings = settings;
     this.state.draft = draftFromSettings(settings);
@@ -1217,8 +1306,8 @@ export class AxonApp {
     this.state.awaitingSettingsToast = false;
   }
 
-  private handleTabMessage(tab: PanelTab, pagePath?: string): void {
-    if (!this.state.kb && tab !== 'settings' && tab !== 'wiki') {
+  private handleTabMessage(tab: PanelTab, pagePath?: string, openAsk = false): void {
+    if (!this.state.kb && tab !== 'settings' && tab !== 'wiki' && tab !== 'wikis') {
       // sem wiki, só faz sentido onboarding/ajustes
       this.state.currentTab = 'wiki';
       this.applyTabVisibility();
@@ -1232,6 +1321,9 @@ export class AxonApp {
       this.applyTabVisibility();
       this.onTabShown('wiki');
       this.openPageByPath(pagePath, null, true);
+      if (openAsk) {
+        this.openAsk();
+      }
       return;
     }
     if (tab === 'settings') {
@@ -1243,6 +1335,9 @@ export class AxonApp {
       return;
     }
     this.setTab(tab, { focusTab: false });
+    if (openAsk && tab === 'wiki') {
+      this.openAsk();
+    }
   }
 
   /* ------------------------------ Persistência ----------------------------- */
@@ -1279,7 +1374,7 @@ export class AxonApp {
     if (!this.initialized) {
       return;
     }
-    const effective = !this.state.kb && tab !== 'settings' ? 'wiki' : tab;
+    const effective = !this.state.kb && tab !== 'settings' && tab !== 'wikis' ? 'wiki' : tab;
     this.state.currentTab = effective;
     this.persistUi();
     this.updateTabs();
@@ -1292,19 +1387,20 @@ export class AxonApp {
   }
 
   private applyTabVisibility(): void {
-    if (!this.state.kb && this.state.currentTab !== 'settings') {
+    if (!this.state.kb && this.state.currentTab !== 'settings' && this.state.currentTab !== 'wikis') {
       this.state.currentTab = 'wiki';
     }
     const hasKb = Boolean(this.state.kb);
     const tab = this.state.currentTab;
     const showSettings = tab === 'settings';
-    const showOnboarding = !hasKb && !showSettings;
+    const showOnboarding = !hasKb && !showSettings && tab !== 'wikis';
 
-    this.tabbarEl.hidden = !hasKb;
+    this.tabbarEl.hidden = !(hasKb || this.state.library.length > 0);
     this.onboardingEl.hidden = !showOnboarding;
     this.viewWikiEl.hidden = !(hasKb && tab === 'wiki');
     this.viewGraphEl.hidden = !(hasKb && tab === 'graph');
     this.viewResultEl.hidden = !(hasKb && tab === 'result');
+    this.viewWikisEl.hidden = !(tab === 'wikis');
     this.viewSettingsEl.hidden = !showSettings;
     if (showOnboarding) {
       this.renderOnboarding();
@@ -1312,7 +1408,7 @@ export class AxonApp {
   }
 
   private onTabShown(tab: PanelTab): void {
-    if (!this.state.kb && tab !== 'settings') {
+    if (!this.state.kb && tab !== 'settings' && tab !== 'wikis') {
       this.applyTabVisibility();
       return;
     }
@@ -1327,6 +1423,8 @@ export class AxonApp {
       this.graphView?.onShown();
     } else if (tab === 'result') {
       this.renderResult();
+    } else if (tab === 'wikis') {
+      this.renderWikis();
     } else if (tab === 'settings') {
       this.renderSettings(false);
     }
@@ -1334,11 +1432,11 @@ export class AxonApp {
 
   private updateTabs(): void {
     const hasKb = Boolean(this.state.kb);
-    this.tabbarEl.hidden = !hasKb;
+    this.tabbarEl.hidden = !(hasKb || this.state.library.length > 0);
     const tabs = Array.from(this.tabbarEl.querySelectorAll<HTMLElement>('[role="tab"]'));
     for (const tabBtn of tabs) {
       const tab = tabBtn.dataset.tab as PanelTab;
-      const active = hasKb && tab === this.state.currentTab;
+      const active = (hasKb || tab === 'wikis' || tab === 'settings') && tab === this.state.currentTab;
       tabBtn.setAttribute('aria-selected', String(active));
       tabBtn.tabIndex = active ? 0 : -1;
       tabBtn.classList.toggle('is-active', active);
@@ -1587,6 +1685,7 @@ export class AxonApp {
             <p class="hero-sub">O Axon lê os arquivos da pasta que você escolher, compila o conhecimento em páginas Markdown interligadas por IA e abre um grafo de conexões no estilo Obsidian. Tudo fica no seu computador, com o modelo que você já usa.</p>
             <div class="hero-actions">
               <button type="button" class="btn btn-primary btn-lg" data-action="generate-wiki">${icon('sparkle', 18)}<span>Gerar Wiki da Pasta</span></button>
+              <button type="button" class="btn btn-ghost btn-lg" data-action="show-wikis">${icon('folder', 17)}<span>Ver wikis geradas</span></button>
               <button type="button" class="btn btn-ghost btn-lg" data-action="open-settings-from-empty">${icon('settings', 17)}<span>Configurar Modelo de IA</span></button>
             </div>
           </div>
@@ -2097,6 +2196,34 @@ export class AxonApp {
     return map[stage] ?? 0;
   }
 
+  private renderWikis(): void {
+    const items = this.state.library.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+    const cards = items.length
+      ? items.map((item) => `
+          <article class="wiki-library-card">
+            <div class="wiki-library-icon">${icon('book', 18)}</div>
+            <div class="wiki-library-main">
+              <h3>${esc(item.name)}</h3>
+              <p>${esc(item.sourceFolderName)} · ${formatNumber(item.pageCount)} páginas</p>
+              <code>${esc(item.kbPath)}</code>
+            </div>
+            <div class="wiki-library-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-action="open-library-item" data-kb-path="${esc(item.kbPath)}">${icon('book', 14)}<span>Abrir wiki</span></button>
+              <button type="button" class="icon-btn" data-action="open-library-folder" data-kb-path="${esc(item.kbPath)}" aria-label="Abrir pasta de ${esc(item.name)}" title="Mostrar pasta no Explorador de Arquivos">${icon('folder', 15)}</button>
+            </div>
+          </article>`).join('')
+      : `<div class="wiki-library-empty">${icon('folder', 24)}<h3>Nenhuma wiki gerada ainda</h3><p>Escolha uma pasta para gerar a primeira wiki.</p></div>`;
+    this.viewWikisEl.innerHTML = `
+      <div class="settings-scroll">
+        <div class="settings-head">
+          <span class="eyebrow">Biblioteca</span>
+          <h1>Wikis geradas</h1>
+          <p class="settings-sub">Todas as wikis encontradas e abertas neste VS Code ficam disponíveis aqui.</p>
+        </div>
+        <section class="wiki-library-list" aria-label="Lista de wikis">${cards}</section>
+      </div>`;
+  }
+
   private renderResult(): void {
     const view = this.viewResultEl;
     const previousScroller = view.querySelector('.result-scroll') as HTMLElement | null;
@@ -2172,12 +2299,56 @@ export class AxonApp {
             <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" id="btn-cancel-run" data-action="cancel-run">${icon('stop', 13)}<span>Cancelar</span></button>
           </div>
         </div>
+        ${this.generationQueueHtml()}
         <ol class="stage-steps" aria-label="Etapas da geração">${stepItems}</ol>
         <div class="run-log-wrap">
           <div class="run-log-head"><span class="mini-label">Registro</span><span class="muted">Últimas ${logs.length} entradas</span></div>
           <div class="run-log" id="run-log" role="log" aria-live="polite" aria-label="Registro da execução">${logLines}</div>
         </div>
       </div>`;
+  }
+
+  private generationQueueHtml(): string {
+    const items = (this.state.queue || []).slice(-8).reverse();
+    const running = this.state.queue.filter((item) => item.status === 'running').length;
+    const queued = this.state.queue.filter((item) => item.status === 'queued').length;
+    const rows = items.map((item) => {
+      const stateLabel = item.status === 'running'
+        ? `${esc(item.stageLabel)} · ${Math.round(item.percent)}%`
+        : item.status === 'queued'
+          ? 'Aguardando vez'
+          : item.status === 'done'
+            ? 'Concluída'
+            : item.status === 'cancelled'
+              ? 'Cancelada'
+              : item.error ? esc(item.error) : 'Falhou';
+      const statusIcon = item.status === 'running'
+        ? icon('spinner', 14, 'spin')
+        : item.status === 'queued'
+          ? icon('info', 14)
+          : item.status === 'done'
+            ? icon('check', 14)
+            : item.status === 'cancelled'
+              ? icon('close', 14)
+              : icon('alert', 14);
+      const cancel = item.status === 'queued'
+        ? `<button type="button" class="icon-btn icon-btn-sm" data-action="cancel-queued-run" data-queue-id="${esc(item.id)}" aria-label="Remover ${esc(item.name)} da fila" title="Remover da fila">${icon('close', 13)}</button>`
+        : '';
+      return `<li class="generation-queue-item is-${item.status}">
+        <span class="queue-spinner" aria-hidden="true">${statusIcon}</span>
+        <div class="queue-item-copy"><strong>${esc(item.name)}</strong><span>${stateLabel}</span></div>
+        ${cancel}
+      </li>`;
+    }).join('');
+    const queueLabel = `${running} em execução · ${queued} aguardando`;
+    return `<section class="generation-queue" aria-label="Fila de geração" aria-live="polite">
+      <div class="generation-queue-head">
+        <span class="mini-label">Fila de geração</span>
+        <span class="queue-count">${queueLabel}</span>
+        <button type="button" class="btn btn-ghost btn-xs" data-action="queue-run" ${this.state.kb ? '' : 'disabled'} title="Adicionar uma reanálise da wiki atual ao fim da fila">${icon('plus', 12)}<span>Enfileirar reanálise</span></button>
+      </div>
+      ${items.length ? `<ol class="generation-queue-list">${rows}</ol>` : '<p class="queue-empty">Nenhuma geração na fila.</p>'}
+    </section>`;
   }
 
   private primaryMetricsHtml(result: RunResult): string {
@@ -2263,6 +2434,7 @@ export class AxonApp {
         excluded: 'excluídos por regra',
         lockfile: 'arquivos de lock',
         minified: 'minificados',
+        secret: 'arquivos de segredo protegidos',
         'limit-files': 'acima do limite de arquivos',
         'limit-chars': 'acima do limite de caracteres',
         unreadable: 'ilegíveis',
@@ -2667,6 +2839,21 @@ export class AxonApp {
               <p>Onde a wiki fica e quais limites regem a varredura da pasta.</p>
             </div>
           </div>
+          <div class="form-grid two">
+            <div class="form-field">
+              <label for="set-wiki-folder">Nome da pasta da wiki</label>
+              <input id="set-wiki-folder" data-setting="wikiFolderName" type="text" value="${esc(draft.wikiFolderName)}" placeholder="axon-wiki" autocomplete="off" spellcheck="false">
+              <p class="field-hint">Nome usado dentro de cada projeto ou dentro da pasta central.</p>
+            </div>
+            <div class="form-field">
+              <label for="set-output-root">Pasta central das wikis</label>
+              <div class="field-action-row">
+                <input id="set-output-root" data-setting="outputRoot" type="text" value="${esc(draft.outputRoot)}" placeholder="Ex.: C:\\Usuarios\\Nome\\Documentos\\Axon Wiki" autocomplete="off" spellcheck="false">
+                <button type="button" class="btn btn-ghost" data-action="browse-output-root" aria-label="Escolher pasta central das wikis">${icon('folder', 14)}<span>Escolher</span></button>
+              </div>
+              <p class="field-hint">Deixe vazio para criar a wiki dentro da pasta analisada.</p>
+            </div>
+          </div>
           ${kbInfo}
         </section>
 
@@ -2984,7 +3171,9 @@ export class AxonApp {
       anthropic: { baseUrl: draft.anthropic.baseUrl.trim(), model: draft.anthropic.model.trim() },
       gemini: { baseUrl: draft.gemini.baseUrl.trim(), model: draft.gemini.model.trim() },
       outputLanguage: draft.outputLanguage,
-      temperature: draft.temperature
+      temperature: draft.temperature,
+      wikiFolderName: draft.wikiFolderName.trim(),
+      outputRoot: draft.outputRoot.trim()
     };
     const apiKeys: Partial<Record<ProviderId, string>> = {};
     for (const prov of ['openai', 'anthropic', 'gemini'] as ProviderId[]) {

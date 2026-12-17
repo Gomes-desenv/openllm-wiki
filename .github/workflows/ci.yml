@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    name: Testes e VSIX
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+
+      - name: Checar tipos do projeto
+        run: npm run typecheck
+
+      - name: Checar tipos dos testes
+        run: npm run test:types
+
+      - name: Testes unitários e de contrato
+        run: npm test
+
+      - name: Build de produção
+        run: npm run build:production
+
+      - name: Empacotar VSIX
+        run: npx vsce package --no-dependencies
+
+      - name: Guardar o VSIX como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: axon-wiki-vsix
+          path: axon-wiki-*.vsix
+          if-no-files-found: error

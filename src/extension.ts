@@ -5,12 +5,13 @@
  */
 
 import { promises as fs } from 'node:fs';
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AxonPanel, KB_STATE_KEY } from './panel';
 import { AxonTreeProvider } from './tree';
 import { getPublicSettings } from './config';
-import { isWikiFolder } from './pipeline/state';
+import { isWikiFolder, readState } from './pipeline/state';
 import { sanitizeFolderName } from './util/paths';
 
 async function isDirectory(target: string): Promise<boolean> {
@@ -31,6 +32,35 @@ async function currentWikiFolderName(context: vscode.ExtensionContext): Promise<
   }
 }
 
+async function currentOutputRoot(context: vscode.ExtensionContext): Promise<string> {
+  try {
+    const settings = await getPublicSettings(context.secrets);
+    return settings.outputRoot.trim() ? path.resolve(settings.outputRoot.trim()) : '';
+  } catch {
+    return '';
+  }
+}
+
+async function kbPathForSource(sourceDir: string, outputRoot: string, wikiFolderName: string, collides = false): Promise<string> {
+  if (!outputRoot) {
+    return path.join(path.resolve(sourceDir), wikiFolderName);
+  }
+  const sourceName = sanitizeFolderName(path.basename(path.resolve(sourceDir)), 'projeto');
+  const suffix = collides ? `-${createHash('sha256').update(path.resolve(sourceDir)).digest('hex').slice(0, 8)}` : '';
+  let candidate = path.join(outputRoot, `${sourceName}${suffix}`, wikiFolderName);
+  const state = await readState(candidate);
+  if (state && path.resolve(state.sourceRoot) !== path.resolve(sourceDir)) {
+    const hash = createHash('sha256').update(path.resolve(sourceDir)).digest('hex').slice(0, 8);
+    candidate = path.join(outputRoot, `${sourceName}-${hash}`, wikiFolderName);
+  }
+  return candidate;
+}
+
+function cleanOutputRoot(value: string | undefined): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text ? path.resolve(text) : '';
+}
+
 /** Procura uma wiki na própria pasta escolhida ou em `<pasta>/<wikiFolderName>` / `<pasta>/axon-wiki`. */
 async function findWikiInFolder(folderAbs: string, wikiFolderName: string): Promise<string | null> {
   const candidates = [folderAbs, path.join(folderAbs, wikiFolderName), path.join(folderAbs, 'axon-wiki')];
@@ -49,7 +79,7 @@ async function findWikiInFolder(folderAbs: string, wikiFolderName: string): Prom
 }
 
 /** Localiza a wiki atual: workspaceState (se a pasta existir) e depois pastas do workspace. */
-async function locateWiki(context: vscode.ExtensionContext, wikiFolderName: string): Promise<string | null> {
+async function locateWiki(context: vscode.ExtensionContext, wikiFolderName: string, outputRoot = ''): Promise<string | null> {
   const saved = context.workspaceState.get<string>(KB_STATE_KEY);
   if (typeof saved === 'string' && saved.trim() && (await isDirectory(saved))) {
     return path.resolve(saved);
@@ -58,6 +88,17 @@ async function locateWiki(context: vscode.ExtensionContext, wikiFolderName: stri
     const found = await findWikiInFolder(folder.uri.fsPath, wikiFolderName);
     if (found) {
       return found;
+    }
+  }
+  if (outputRoot && (await isDirectory(outputRoot))) {
+    const entries = await fs.readdir(outputRoot, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.isDirectory()) {
+        const candidate = path.join(outputRoot, entry.name, wikiFolderName);
+        if (await isWikiFolder(candidate)) {
+          return candidate;
+        }
+      }
     }
   }
   return null;
@@ -70,7 +111,8 @@ async function ensureWikiOpen(context: vscode.ExtensionContext, panel: AxonPanel
     return existing;
   }
   const wikiFolderName = await currentWikiFolderName(context);
-  const found = await locateWiki(context, wikiFolderName);
+  const outputRoot = await currentOutputRoot(context);
+  const found = await locateWiki(context, wikiFolderName, outputRoot);
   if (found) {
     await panel.setKbPath(found);
     return found;
@@ -90,7 +132,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Localiza a wiki atual no workspace/estado e sincroniza contexto/árvore.
   try {
     const wikiFolderName = await currentWikiFolderName(context);
-    const initial = await locateWiki(context, wikiFolderName);
+    const outputRoot = await currentOutputRoot(context);
+    const initial = await locateWiki(context, wikiFolderName, outputRoot);
     await panel.setKbPath(initial);
   } catch {
     await panel.setKbPath(null);
@@ -100,38 +143,51 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.commands.registerCommand('axon.generateWiki', async (uri?: unknown) => {
       try {
-        let sourceDir: string | undefined;
+        let sourceDirs: string[] = [];
         if (uri instanceof vscode.Uri) {
           if (!(await isDirectory(uri.fsPath))) {
             void vscode.window.showErrorMessage('Escolha uma pasta para gerar a wiki.');
             return;
           }
-          sourceDir = uri.fsPath;
+          sourceDirs = [uri.fsPath];
         } else {
           const picked = await vscode.window.showOpenDialog({
             canSelectFolders: true,
             canSelectFiles: false,
-            canSelectMany: false,
+            canSelectMany: true,
             defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
             openLabel: 'Gerar Wiki',
-            title: 'Escolha a pasta para transformar em wiki',
+            title: 'Escolha uma ou mais pastas para transformar em wiki',
           });
           if (!picked || picked.length === 0) {
             return;
           }
-          sourceDir = picked[0].fsPath;
+          sourceDirs = picked.map((folder) => folder.fsPath);
         }
-        if (!sourceDir) {
+        if (sourceDirs.length === 0) {
           return;
         }
         const settings = await getPublicSettings(context.secrets).catch(() => null);
         const folderName = sanitizeFolderName(settings?.wikiFolderName ?? 'axon-wiki', 'axon-wiki');
-        const kbPath = path.join(path.resolve(sourceDir), folderName);
-        await fs.mkdir(kbPath, { recursive: true });
-        await panel.setKbPath(kbPath);
-        panel.show('wiki');
-        // startRun trata erros de provedor/pasta com mensagens amigáveis e notificações.
-        await panel.startRun(false);
+        const outputRoot = cleanOutputRoot(settings?.outputRoot);
+        const nameCounts = new Map<string, number>();
+        for (const sourceRoot of sourceDirs) {
+          const key = path.basename(path.resolve(sourceRoot)).toLowerCase();
+          nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+        }
+        const jobs = await Promise.all(
+          sourceDirs.map(async (sourceRoot) => ({
+            sourceRoot,
+            kbPath: await kbPathForSource(
+              sourceRoot,
+              outputRoot,
+              folderName,
+              (nameCounts.get(path.basename(path.resolve(sourceRoot)).toLowerCase()) ?? 0) > 1
+            ),
+          }))
+        );
+        panel.show('result');
+        panel.enqueueGenerationJobs(jobs);
       } catch (error) {
         const message =
           error instanceof Error && error.message

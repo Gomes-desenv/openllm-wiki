@@ -10,7 +10,7 @@ export type ProviderId = 'vscode-lm' | 'openai' | 'anthropic' | 'gemini';
 export type OutputLanguage = 'pt-BR' | 'en' | 'es';
 export type DomainKind = 'software' | 'documents' | 'general';
 export type PageType = 'overview' | 'source' | 'entity' | 'concept' | 'synthesis' | 'query' | 'index' | 'log' | 'other';
-export type PanelTab = 'wiki' | 'graph' | 'result' | 'settings';
+export type PanelTab = 'wiki' | 'graph' | 'result' | 'wikis' | 'settings';
 export type RunStage = 'idle' | 'scan' | 'extract' | 'analyze' | 'synthesize' | 'write' | 'graph' | 'done' | 'error' | 'cancelled';
 
 /* -------------------------------------------------------------------------- */
@@ -84,6 +84,32 @@ export interface KbInfo {
   pageCount: number;
 }
 
+export interface WikiLibraryItem {
+  kbPath: string;
+  sourceRoot: string;
+  name: string;
+  sourceFolderName: string;
+  domain: DomainKind;
+  updatedAt: string;
+  pageCount: number;
+}
+
+export interface GenerationQueueItem {
+  id: string;
+  kbPath: string;
+  sourceRoot: string;
+  name: string;
+  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+  force: boolean;
+  percent: number;
+  stageLabel: string;
+  message: string;
+  queuedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+}
+
 export interface SourceManifestFile {
   /** Caminho relativo dentro da pasta original, com barras normais. */
   path: string;
@@ -132,7 +158,7 @@ export interface ScanFile {
 
 export interface ScanSkipped {
   path: string;
-  reason: 'binary' | 'too-large' | 'excluded' | 'lockfile' | 'minified' | 'symlink' | 'unreadable' | string;
+  reason: 'binary' | 'too-large' | 'excluded' | 'lockfile' | 'minified' | 'secret' | 'symlink' | 'unreadable' | string;
   bytes?: number;
 }
 
@@ -180,6 +206,7 @@ export interface PublicSettings {
   batchChars: number;
   excludeGlobs: string[];
   wikiFolderName: string;
+  outputRoot: string;
   /** Apenas indica se há chave salva no SecretStorage; a chave nunca sai da extensão. */
   secretStatus: Record<ProviderId, boolean>;
 }
@@ -200,6 +227,7 @@ export interface SaveSettingsRequest {
   batchChars?: number;
   excludeGlobs?: string[];
   wikiFolderName?: string;
+  outputRoot?: string;
   /** Novas chaves digitadas pelo usuário. Ficam somente no SecretStorage. */
   apiKeys?: Partial<Record<ProviderId, string>>;
   /** Provedores cujas chaves salvas devem ser apagadas. */
@@ -556,6 +584,8 @@ export interface AskResponsePayload {
 
 export interface InitPayload {
   kb: KbInfo | null;
+  library: WikiLibraryItem[];
+  queue: GenerationQueueItem[];
   pages: WikiPageMeta[];
   graph: GraphData;
   run: RunState;
@@ -571,22 +601,29 @@ export type ExtToWebview =
   | { type: 'init'; payload: InitPayload }
   | { type: 'page'; page: WikiPageContent }
   | { type: 'wikiUpdated'; kb: KbInfo | null; pages: WikiPageMeta[]; graph: GraphData }
+  | { type: 'libraryUpdated'; library: WikiLibraryItem[] }
+  | { type: 'queueUpdated'; queue: GenerationQueueItem[] }
+  | { type: 'outputRootSelected'; path: string }
   | { type: 'run'; run: RunState }
   | { type: 'settings'; settings: PublicSettings }
   | { type: 'models'; provider: ProviderId; models: ProviderModel[]; error?: string }
   | { type: 'testResult'; ok: boolean; message: string; model?: string }
   | { type: 'lint'; report: LintReport }
   | { type: 'ask'; payload: AskResponsePayload }
-  | { type: 'tab'; tab: PanelTab; pagePath?: string }
+  | { type: 'tab'; tab: PanelTab; pagePath?: string; openAsk?: boolean }
   | { type: 'notice'; kind: 'info' | 'success' | 'warn' | 'error'; message: string };
 
 export type WebviewToExt =
   | { type: 'ready' }
   | { type: 'openPage'; path: string }
   | { type: 'openTab'; tab: PanelTab }
+  | { type: 'openWikiLibraryItem'; kbPath: string }
+  | { type: 'openWikiLibraryFolder'; kbPath: string }
   | { type: 'openInEditor'; path?: string }
+  | { type: 'chooseOutputRoot' }
   | { type: 'openKbFolder' }
   | { type: 'startRun'; force?: boolean }
+  | { type: 'cancelQueuedRun'; id: string }
   | { type: 'cancelRun' }
   | { type: 'lint' }
   | { type: 'openExternal'; url: string }

@@ -16,6 +16,7 @@ import type {
   AskResponsePayload,
   AskSourceRef,
   ExtToWebview,
+  GenerationQueueItem,
   GraphData,
   InitPayload,
   KbInfo,
@@ -29,6 +30,7 @@ import type {
   SaveSettingsRequest,
   WikiPageContent,
   WikiPageMeta,
+  WikiLibraryItem,
 } from './types';
 import {
   buildProvider,
@@ -51,9 +53,10 @@ import type { AxonTreeProvider } from './tree';
 export const PANEL_VIEW_TYPE = 'axon.panel';
 const PANEL_TITLE = 'Axon Wiki';
 export const KB_STATE_KEY = 'axon.currentKb';
+const WIKI_LIBRARY_KEY = 'axon.wikiLibrary';
 const MAX_LOGS = 60;
 const WATCH_DEBOUNCE_MS = 350;
-const VALID_TABS: readonly PanelTab[] = ['wiki', 'graph', 'result', 'settings'];
+const VALID_TABS: readonly PanelTab[] = ['wiki', 'graph', 'result', 'wikis', 'settings'];
 const VALID_PROVIDERS: readonly ProviderId[] = ['vscode-lm', 'openai', 'anthropic', 'gemini'];
 
 function emptyGraph(): GraphData {
@@ -184,11 +187,17 @@ export class AxonPanel {
   private watcherDisposables: vscode.Disposable[] = [];
   private watchTimer: NodeJS.Timeout | undefined;
   private lastNotifiedError: string | null = null;
+  private library: WikiLibraryItem[] = [];
+  private generationQueue: GenerationQueueItem[] = [];
+  private activeQueueItemId: string | null = null;
+  private processingQueue = false;
 
   private constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly tree: AxonTreeProvider
-  ) {}
+  ) {
+    this.loadLibrary();
+  }
 
   /* ---------------------------------------------------------------------- */
   /*                            Acesso e ciclo de vida                       */
@@ -298,9 +307,13 @@ export class AxonPanel {
     const nonce = randomBytes(18).toString('base64');
     const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'webview.js'));
     const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'webview.css'));
+    // CSP: scripts só com nonce; estilos aceitam atributos inline porque o
+    // webview aplica cores de nós/badges e larguras de barras via style="...".
+    // O Markdown é renderizado com html:false e as cores são hex validadas,
+    // então não há injeção de CSS a partir do conteúdo.
     const csp = [
       "default-src 'none'",
-      `style-src ${webview.cspSource}`,
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
       `img-src ${webview.cspSource} data:`,
       `font-src ${webview.cspSource}`,
       `script-src 'nonce-${nonce}'`,
@@ -316,6 +329,9 @@ export class AxonPanel {
 </head>
 <body>
   <div id="root"></div>
+  <noscript>
+    <p>Ative o JavaScript para usar o painel visual do Axon Wiki. A árvore lateral Axon Wiki continua funcionando.</p>
+  </noscript>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
@@ -323,6 +339,9 @@ export class AxonPanel {
 
   /** Envia mensagem ao webview, se ele estiver aberto. */
   private post(message: ExtToWebview): void {
+    if (!this.webviewReady && message.type !== 'init') {
+      return;
+    }
     try {
       void this.panel?.webview.postMessage(message);
     } catch {
@@ -362,6 +381,212 @@ export class AxonPanel {
     this.setupWatcher();
     await this.updateHasWiki();
     await this.refreshWikiState({ resetRunFromDisk: true, sendRun: true, resendPage: false, persistGraph: false });
+    if (next) {
+      await this.registerInLibrary(next);
+    }
+  }
+
+  private loadLibrary(): WikiLibraryItem[] {
+    const stored = this.context.globalState.get<WikiLibraryItem[]>(WIKI_LIBRARY_KEY);
+    this.library = Array.isArray(stored)
+      ? stored.filter((item) => item && typeof item.kbPath === 'string')
+      : [];
+    return this.library;
+  }
+
+  private async registerInLibrary(kbPath: string, notify = true): Promise<void> {
+    if (!kbPath) return;
+    try {
+      const built = await buildWikiGraph(kbPath, new Date());
+      const kb = await kbInfoFromState(kbPath, built.pages.length);
+      if (!kb) return;
+      const item: WikiLibraryItem = {
+        kbPath: kb.kbPath,
+        sourceRoot: kb.sourceRoot,
+        name: kb.name,
+        sourceFolderName: kb.sourceFolderName,
+        domain: kb.domain,
+        updatedAt: kb.updatedAt,
+        pageCount: kb.pageCount,
+      };
+      const other = this.library.filter((entry) => path.resolve(entry.kbPath) !== path.resolve(kbPath));
+      this.library = [item, ...other].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+      await this.context.globalState.update(WIKI_LIBRARY_KEY, this.library);
+      if (notify) {
+        this.post({ type: 'libraryUpdated', library: this.library });
+      }
+    } catch {
+      // biblioteca é best-effort
+    }
+  }
+
+  private async discoverOutputRootLibrary(outputRoot: string, wikiFolderName: string): Promise<void> {
+    if (!outputRoot) {
+      return;
+    }
+    const root = path.resolve(outputRoot);
+    const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const kbPath = path.join(root, entry.name, wikiFolderName);
+      if (await isWikiFolder(kbPath)) {
+        await this.registerInLibrary(kbPath, false);
+      }
+    }
+  }
+
+  private postQueue(): void {
+    this.post({ type: 'queueUpdated', queue: this.generationQueue.map((item) => ({ ...item })) });
+  }
+
+  private updateActiveQueueItem(run: RunState): void {
+    if (!this.activeQueueItemId) {
+      return;
+    }
+    const item = this.generationQueue.find((entry) => entry.id === this.activeQueueItemId);
+    if (!item) {
+      return;
+    }
+    item.percent = run.percent;
+    item.stageLabel = run.stageLabel;
+    item.message = run.message;
+    this.postQueue();
+  }
+
+  /** Adiciona uma ou mais pastas à fila serial de gerações. */
+  enqueueGenerationJobs(jobs: Array<{ sourceRoot: string; kbPath: string; force?: boolean }>): void {
+    for (const job of jobs) {
+      const sourceRoot = path.resolve(job.sourceRoot);
+      const kbPath = path.resolve(job.kbPath);
+      const existing = this.generationQueue.find(
+        (item) =>
+          item.status === 'queued' &&
+          path.resolve(item.kbPath).toLowerCase() === kbPath.toLowerCase()
+      );
+      if (existing) {
+        this.notice('info', `${path.basename(sourceRoot)} já está na fila de geração.`);
+        continue;
+      }
+      this.generationQueue.push({
+        id: randomBytes(8).toString('hex'),
+        sourceRoot,
+        kbPath,
+        name: path.basename(sourceRoot) || 'Wiki',
+        status: 'queued',
+        force: job.force === true,
+        percent: 0,
+        stageLabel: 'Na fila',
+        message: 'Aguardando a execução anterior.',
+        queuedAt: isoDateTime(),
+        startedAt: null,
+        finishedAt: null,
+        error: null,
+      });
+    }
+    if (this.generationQueue.length > 30) {
+      this.generationQueue = this.generationQueue.filter((item) => ['queued', 'running'].includes(item.status)).concat(
+        this.generationQueue.filter((item) => ['done', 'error', 'cancelled'].includes(item.status)).slice(-20)
+      );
+    }
+    this.postQueue();
+    void this.processGenerationQueue();
+  }
+
+  private async processGenerationQueue(): Promise<void> {
+    if (this.processingQueue) {
+      return;
+    }
+    this.processingQueue = true;
+    try {
+      let item: GenerationQueueItem | undefined;
+      while ((item = this.generationQueue.find((entry) => entry.status === 'queued'))) {
+        this.activeQueueItemId = item.id;
+        item.status = 'running';
+        item.stageLabel = 'Preparando';
+        item.message = 'Preparando a geração da wiki.';
+        item.startedAt = isoDateTime();
+        this.postQueue();
+        try {
+          const sourceStat = await fs.stat(item.sourceRoot);
+          if (!sourceStat.isDirectory()) {
+            throw new Error('A pasta escolhida para análise não existe ou não é uma pasta.');
+          }
+          await fs.mkdir(item.kbPath, { recursive: true });
+          await this.setKbPath(item.kbPath);
+          this.show('result');
+          await this.runGeneration(item.force, item.sourceRoot);
+          item.status =
+            this.runState.status === 'done'
+              ? 'done'
+              : this.runState.status === 'cancelled'
+                ? 'cancelled'
+                : 'error';
+          item.percent = this.runState.percent;
+          item.stageLabel = this.runState.stageLabel;
+          item.message = this.runState.message;
+          item.error = this.runState.error;
+        } catch (error) {
+          item.status = 'error';
+          item.stageLabel = 'Erro';
+          item.message = safeErrorMessage(error);
+          item.error = item.message;
+          this.notice('error', item.message);
+        } finally {
+          item.finishedAt = isoDateTime();
+          this.activeQueueItemId = null;
+          this.postQueue();
+        }
+      }
+    } finally {
+      this.processingQueue = false;
+      this.postQueue();
+      if (this.generationQueue.some((item) => item.status === 'queued')) {
+        void this.processGenerationQueue();
+      }
+    }
+  }
+
+  private async handleChooseOutputRoot(): Promise<void> {
+    const settings = await getPublicSettings(this.context.secrets);
+    const selected = await vscode.window.showOpenDialog({
+      canSelectFolders: true,
+      canSelectFiles: false,
+      canSelectMany: false,
+      defaultUri: settings.outputRoot ? vscode.Uri.file(settings.outputRoot) : undefined,
+      openLabel: 'Usar esta pasta',
+      title: 'Escolha a pasta central para guardar as wikis',
+    });
+    if (selected?.[0]) {
+      this.post({ type: 'outputRootSelected', path: path.resolve(selected[0].fsPath) });
+    }
+  }
+
+  private isKnownLibraryPath(kbPath: string): boolean {
+    const resolved = path.resolve(kbPath);
+    const normalize = (value: string): string => (process.platform === 'win32' ? value.toLowerCase() : value);
+    return this.library.some((item) => normalize(path.resolve(item.kbPath)) === normalize(resolved));
+  }
+
+  private async revealLibraryFolder(rawPath: unknown): Promise<void> {
+    if (typeof rawPath !== 'string' || !this.isKnownLibraryPath(rawPath)) {
+      this.notice('warn', 'Esta pasta não está na biblioteca de wikis.');
+      return;
+    }
+    const target = path.resolve(rawPath);
+    if (!(await isWikiFolder(target))) {
+      this.notice('warn', 'Esta wiki não existe mais na pasta registrada.');
+      return;
+    }
+    try {
+      await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(target));
+    } catch {
+      const opened = await vscode.env.openExternal(vscode.Uri.file(target));
+      if (!opened) {
+        this.notice('warn', 'Não foi possível abrir a pasta no Explorador de Arquivos.');
+      }
+    }
   }
 
   /** Atualiza `axon.hasWiki` conforme a wiki atual tenha `.axon/state.json`. */
@@ -553,9 +778,12 @@ export class AxonPanel {
   }
 
   private async handleReady(): Promise<void> {
-    this.webviewReady = true;
+    this.webviewReady = false;
+    this.loadLibrary();
     const kbPath = this.kbPath;
     const settings = await getPublicSettings(this.context.secrets);
+    await this.discoverOutputRootLibrary(settings.outputRoot, settings.wikiFolderName);
+    const library = this.library;
     let snapshot = this.snapshot;
     let initialPage: WikiPageContent | null = null;
     if (kbPath) {
@@ -579,6 +807,8 @@ export class AxonPanel {
     }
     const payload: InitPayload = {
       kb: snapshot.kb,
+      library,
+      queue: this.generationQueue.map((item) => ({ ...item })),
       pages: snapshot.pages,
       graph: snapshot.graph,
       run: cloneRun(this.runState),
@@ -590,6 +820,11 @@ export class AxonPanel {
       extensionVersion: this.extensionVersion(),
     };
     this.post({ type: 'init', payload });
+    this.webviewReady = true;
+    this.postQueue();
+    if (this.kbPath !== kbPath) {
+      await this.refreshWikiState({ resetRunFromDisk: false, sendRun: true, resendPage: true, persistGraph: false });
+    }
     if (this.pendingOpenAsk && this.activeTab === 'wiki' && !this.pendingQuestion) {
       this.pendingOpenAsk = false;
       this.sendTab('wiki', true);
@@ -666,6 +901,23 @@ export class AxonPanel {
     }
   }
 
+  /** Enfileira a wiki atual, sem interromper a geração que já está rodando. */
+  async startRun(force = false): Promise<void> {
+    const kbPath = this.kbPath;
+    if (!kbPath) {
+      this.notice('warn', 'Nenhuma wiki aberta. Use "Gerar Wiki da Pasta" para escolher uma pasta.');
+      return;
+    }
+    const state = await readState(kbPath);
+    this.enqueueGenerationJobs([
+      {
+        kbPath,
+        sourceRoot: state?.sourceRoot || path.dirname(kbPath),
+        force,
+      },
+    ]);
+  }
+
   /* ---------------------------------------------------------------------- */
   /*                         Mensagens vindas do webview                      */
   /* ---------------------------------------------------------------------- */
@@ -696,11 +948,35 @@ export class AxonPanel {
         case 'openKbFolder':
           await this.handleOpenKbFolder();
           break;
-        case 'startRun':
-          if (this.isRunning()) {
-            this.notice('warn', 'Já existe uma geração em andamento. Aguarde ou cancele antes de iniciar outra.');
-            break;
+        case 'openWikiLibraryItem': {
+          const kbPath = typeof message.kbPath === 'string' ? message.kbPath : '';
+          if (kbPath && this.isKnownLibraryPath(kbPath) && (await isWikiFolder(path.resolve(kbPath)))) {
+            await this.setKbPath(path.resolve(kbPath));
+            this.show('wiki');
+          } else {
+            this.notice('warn', 'Esta wiki não existe mais na pasta configurada.');
           }
+          break;
+        }
+        case 'openWikiLibraryFolder':
+          await this.revealLibraryFolder(message.kbPath);
+          break;
+        case 'chooseOutputRoot':
+          await this.handleChooseOutputRoot();
+          break;
+        case 'cancelQueuedRun': {
+          const id = typeof message.id === 'string' ? message.id : '';
+          const queued = this.generationQueue.find((item) => item.id === id && item.status === 'queued');
+          if (queued) {
+            queued.status = 'cancelled';
+            queued.stageLabel = 'Cancelada';
+            queued.message = 'Geração removida da fila.';
+            queued.finishedAt = isoDateTime();
+            this.postQueue();
+          }
+          break;
+        }
+        case 'startRun':
           void this.startRun(message.force === true);
           break;
         case 'cancelRun':
@@ -907,6 +1183,8 @@ export class AxonPanel {
     try {
       const updated = await saveSettingsToConfig(rawRequest as SaveSettingsRequest, this.context.secrets);
       this.post({ type: 'settings', settings: updated });
+      await this.discoverOutputRootLibrary(updated.outputRoot, updated.wikiFolderName);
+      this.post({ type: 'libraryUpdated', library: this.library });
     } catch (error) {
       this.notice('error', safeErrorMessage(error));
     }
@@ -1126,7 +1404,7 @@ export class AxonPanel {
    * Inicia uma ingestão da wiki atual. Ordem final: atualiza KB/páginas/grafo
    * → envia `wikiUpdated` → envia `run` com status `done` + `result`.
    */
-  async startRun(force = false): Promise<void> {
+  private async runGeneration(force = false, sourceRootOverride?: string): Promise<void> {
     if (this.isRunning()) {
       this.notice('warn', 'Já existe uma geração em andamento.');
       return;
@@ -1155,6 +1433,7 @@ export class AxonPanel {
     };
     this.lastNotifiedError = null;
     this.postRun();
+    this.updateActiveQueueItem(this.runState);
 
     let finalResult: RunResult | null = null;
     let failedMessage: string | null = null;
@@ -1163,7 +1442,7 @@ export class AxonPanel {
     try {
       const settings = await getPublicSettings(this.context.secrets);
       const state = await readState(kbPath);
-      const sourcePath = state?.sourceRoot || path.dirname(kbPath);
+      const sourcePath = sourceRootOverride || state?.sourceRoot || path.dirname(kbPath);
       const provider = await buildProvider(settings, this.context.secrets, undefined, providerDeps());
 
       const result = await ingestWiki({
@@ -1184,6 +1463,7 @@ export class AxonPanel {
         signal: controller.signal,
         onProgress: (event: RunProgressEvent) => {
           this.updateRunFromProgress(this.runState, event);
+          this.updateActiveQueueItem(this.runState);
           if (event.status === 'done' && event.result) {
             // Adia o envio final: primeiro atualizamos KB/páginas/grafo.
             return;
@@ -1244,6 +1524,7 @@ export class AxonPanel {
       try {
         await this.refreshWikiState({ resetRunFromDisk: false, sendRun: false, resendPage: true, persistGraph: false });
         await this.updateHasWiki();
+        await this.registerInLibrary(kbPath);
       } catch {
         // falha ao reler não invalida a ingestão concluída
       }

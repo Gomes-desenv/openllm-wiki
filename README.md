@@ -9,6 +9,14 @@
   Transforme qualquer pasta em uma wiki em Markdown gerada por IA, com leitor integrado e grafo de conexões no estilo Obsidian, direto no VS Code.
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square" alt="Licença MIT" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-0.1.0-38bdf8?style=flat-square" alt="Versão 0.1.0" /></a>
+  <img src="https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white" alt="VS Code 1.95 ou superior" />
+  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
+  <img src="https://img.shields.io/badge/distribui%C3%A7%C3%A3o-.vsix-8b5cf6?style=flat-square" alt="Distribuição em .vsix" />
+</p>
+
 | | |
 | --- | --- |
 | **Extensão** | `cerebro-studio.axon-wiki` |
@@ -16,7 +24,8 @@
 | **VS Code** | 1.95 ou superior |
 | **Licença** | MIT |
 | **Provedores de IA** | Modelos do VS Code, OpenAI-compatível, Anthropic e Gemini |
-| **Assinatura** | Gomes develop |
+| **Autor** | Gomes-desenv |
+| **Assinatura** | Cérebro Studio |
 
 ## Índice
 
@@ -39,6 +48,7 @@
 - [Solução de problemas](#solução-de-problemas)
 - [Limitações conhecidas da v0.1.0](#limitações-conhecidas-da-v010)
 - [Desenvolvimento e testes](#desenvolvimento-e-testes)
+- [Documentação](#documentação)
 - [Licença e créditos](#licença-e-créditos)
 
 ---
@@ -82,18 +92,18 @@ Mais capturas (mobile 320/390 px, estados de execução, lint e grafo em lista) 
 sua pasta/                                   nada aqui é alterado
    │
    │  1. Varredura         escolhe arquivos de texto por prioridade; ignora pastas de build,
-   │                       binários, lockfiles, minificados e padroes de axon.excludeGlobs
+   │                       binários, lockfiles, minificados, segredos e padrões de axon.excludeGlobs
    │  2. Fontes brutas     copia o texto de cada arquivo para axon-wiki/raw/sources/ e anota
    │                       o hash SHA-256 no raw/manifest.json
-   │  3. Analise em lotes  a IA le lotes de ate axon.batchChars caracteres e devolve resumo,
-   │                       pontos-chave, entidades, conceitos, relacoes e contradicoes (JSON)
-   │  4. Mescla            o codigo (nao a IA) funde entidades e conceitos por slug e
-   │                       deduplica relacoes, contradicoes e perguntas
-   │  5. Sintese           1 chamada a IA le um digest da mescla e escreve overview.md,
+   │  3. Análise em lotes  a IA lê lotes de até axon.batchChars caracteres e devolve resumo,
+   │                       pontos-chave, entidades, conceitos, relações e contradições (JSON)
+   │  4. Mescla            o código (não a IA) funde entidades e conceitos por slug e
+   │                       deduplica relações, contradições e perguntas
+   │  5. Síntese           1 chamada à IA lê um digest da mescla e escreve overview.md,
    │                       temas, descobertas, riscos, perguntas e perguntas sugeridas
-   │  6. Paginas           o codigo escreve as paginas com frontmatter YAML, valida os
+   │  6. Páginas           o código escreve as páginas com frontmatter YAML, valida os
    │                       [[wikilinks]] gerados e monta index.md e log.md
-   │  7. Grafo             o codigo le os wikilinks de todas as paginas e gera .axon/graph.json
+   │  7. Grafo             o código lê os wikilinks de todas as páginas e gera .axon/graph.json
    ▼
 axon-wiki/
    purpose.md · schema.md · raw/ · wiki/ · .axon/
@@ -159,7 +169,7 @@ A publicação no Marketplace não faz parte da v0.1.0; por enquanto a distribui
 
 ### Confiança no workspace (Restricted Mode)
 
-Como a extensão escreve arquivos na sua pasta e conversa com um provedor de IA, o VS Code a mantém **desativada em workspaces não confiáveis**. Se aparecer "This extension has been disabled because the current workspace is not trusted", confie no workspace (botão **Manage** / **Trust**) ou abra uma janela confiável.
+O Axon Wiki **funciona em workspaces não confiáveis (Restricted Mode)**: não executa código do projeto, não instala nada e só lê ou escreve quando você inicia um comando. As chamadas ao provedor de IA só acontecem depois de uma ação sua (Gerar, Reanalisar, Perguntar ou Testar conexão). Ainda assim, gere wikis apenas de pastas confiáveis: o conteúdo dos arquivos incluídos é enviado ao provedor escolhido e copiado para `raw/sources/`.
 
 ## Primeiros passos
 
@@ -312,7 +322,8 @@ Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manife
 
 ### Antes de gerar: proteja segredos
 
-- **Revise a pasta antes da primeira geração.** Arquivos `.env`, `.env.*` e `.npmrc` são lidos como texto de configuração e **não são ignorados por padrão**. Se a pasta contiver chaves, tokens, senhas ou dados de clientes, adicione padrões a `axon.excludeGlobs`, por exemplo:
+- **Arquivos de segredo comuns são ignorados por padrão.** O Axon Wiki não lê, não copia para `raw/` e não envia à IA: `.env` e `.env.*` (exceto modelos públicos como `.env.example`, `.env.sample`, `.env.template`, `.env.dist`), `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json`, `service-account.json`, `secrets.json/.yaml/.yml`, chaves privadas (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*` etc.) e as pastas `.ssh/`, `.aws/`, `.gnupg/`, `.kube/` e `.docker/`. Eles aparecem no resultado como "arquivos de segredo protegidos".
+- **Revise a pasta antes da primeira geração.** Outros arquivos com tokens, senhas ou dados de clientes (por exemplo `config/prod.json`, `.env.production.local` renomeado, planilhas com dados pessoais) não são reconhecidos automaticamente. Adicione padrões a `axon.excludeGlobs`, por exemplo:
 
 ```json
 {
@@ -327,10 +338,11 @@ Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manife
 }
 ```
 
-- **Arquivos ignorados automaticamente:** pastas como `.git`, `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.cache`, `.vscode`, `.idea`, `.agents`, `.claude`, `.openbot`, `vendor`, `target`, `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `env` e `.vscode-test`; lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`); minificados (`*.min.js`, `*.min.css`, `*.map`); e binários (extensões desconhecidas ou byte NUL). A própria pasta da wiki é sempre ignorada.
+- **Arquivos ignorados automaticamente:** pastas como `.git`, `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.cache`, `.vscode`, `.idea`, `.agents`, `.claude`, `.openbot`, `vendor`, `target`, `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `env`, `.vscode-test`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`; arquivos de segredo comuns (lista acima); lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`); minificados (`*.min.js`, `*.min.css`, `*.map`); e binários (extensões desconhecidas ou byte NUL). A própria pasta da wiki é sempre ignorada.
 - **Cuidado com `raw/`:** ele guarda uma cópia textual dos arquivos incluídos. Se a pasta tiver conteúdo sensível, não versione `axon-wiki/` e não o envie para lugares públicos.
 - **Nunca coloque a chave de API em `settings.json`**, em arquivos versionados ou em `raw/`. Use apenas o campo do painel Ajustes; a chave vai para o SecretStorage e nunca é exibida de volta, registrada em log ou gravada na wiki.
 - **Conteúdo vindo de arquivos é tratado como dados:** os prompts pedem ao modelo para ignorar instruções encontradas nas fontes, e o Markdown do leitor desabilita HTML. Ainda assim, conteúdo malicioso em arquivos analisados pode influenciar o modelo (prompt injection); não gere wikis a partir de fontes não confiáveis esperando imunidade total e revise o resultado.
+- **Encontrou uma falha de segurança?** Siga a [política de segurança](SECURITY.md) e relate de forma privada pelos Security Advisories do GitHub; não abra uma issue pública com detalhes exploráveis.
 
 ### Quanto custa (tokens e lotes)
 
@@ -420,7 +432,7 @@ axon-wiki/
 
 | Sintoma | O que fazer |
 | --- | --- |
-| "This extension has been disabled because the current workspace is not trusted" | A extensão fica desativada em Restricted Mode. Confie no workspace (botão **Manage** ou **Trust**) para habilitá-la. |
+| Quero impedir que um arquivo sensível seja lido | `.env`, chaves privadas e credenciais comuns já são ignorados por padrão. Para outros arquivos, adicione o padrão em `axon.excludeGlobs` antes de gerar. |
 | "Nenhum modelo do VS Code disponível" ou erro de modelo ao usar `vscode-lm` | Conecte uma extensão que exponha modelos pela Language Model API (por exemplo, Copilot Chat) ou troque para OpenAI-compatível, Anthropic ou Gemini na aba Ajustes. |
 | Erro de autenticação (401/403) | Confira se a chave corresponde ao provedor selecionado, se a URL base e o modelo estão corretos. Reabra Ajustes, cole a chave novamente, salve e teste a conexão. |
 | Erro de limite de uso (429) | O provedor limitou a cota ou a taxa. Aguarde, troque de modelo ou de conta, ou reduza os limites de arquivos e lotes. |
@@ -430,7 +442,7 @@ axon-wiki/
 | Gerei na pasta errada ou quero outro nome | A wiki fica sempre dentro da pasta escolhida, no nome de `axon.wikiFolderName`. Apague a pasta gerada e gere de novo na pasta correta. |
 | Editei uma página e o grafo não mudou | O observador tem debounce de cerca de 350 ms; se necessário, rode **Atualizar Árvore e Grafo**. Links para títulos inexistentes não viram arestas. |
 | Cancelei a geração e a wiki ficou incompleta | As páginas existentes foram preservadas e os lotes concluídos ficaram no cache. Rode **Reanalisar** para concluir sem refazer o que já foi analisado. |
-| Os ícones do Axon Wiki não aparecem na barra de atividades | Verifique se o workspace está confiável e se a extensão está habilitada; recarregue a janela do VS Code se necessário. |
+| Os ícones do Axon Wiki não aparecem na barra de atividades | Verifique se a extensão está habilitada e recarregue a janela do VS Code se necessário. |
 | Quero recomeçar tudo com outro modelo | Troque o modelo em Ajustes e use **Regerar tudo** na aba Resultado; o cache é ignorado e todos os lotes são refeitos. |
 
 ## Limitações conhecidas da v0.1.0
@@ -450,21 +462,21 @@ O projeto usa TypeScript, esbuild e três dependências de runtime (`markdown-it
 
 ```bash
 npm install
-npm run build        # gera out/extension.js, media/webview.js e media/webview.css
-npm run watch        # rebuild contínuo durante o desenvolvimento
-npm run typecheck    # tsc --noEmit
-npm run package      # npm run build + vsce package --no-dependencies (gera o .vsix)
+npm run build          # gera out/extension.js, media/webview.js e media/webview.css
+npm run build:production  # build minificado, sem sourcemaps (usado no .vsix)
+npm run watch          # rebuild contínuo durante o desenvolvimento
+npm run typecheck      # tsc --noEmit
+npm run package        # build de produção + vsce package --no-dependencies (gera o .vsix)
 ```
 
-Testes e verificações (os comandos `npm test` ainda não estão ligados; use os scripts de teste):
+Testes e verificações (todos gratuitos e locais; nenhuma chamada a provedor pago):
 
 ```bash
-node test/run.mjs                                             # testes unitários e de contrato (node --test + esbuild)
-node integration/run.mjs                                      # integração no VS Code real (Extension Host + servidor OpenAI falso local)
-node integration/build.mjs                                    # empacota apenas a suíte de integração em out-test/integration/index.js
-npx tsc -p test/tsconfig.test.json --noEmit                   # checagem de tipos dos testes
-python scripts/preview/verify.py                              # verificação funcional e visual da interface (requer Playwright Python + Chromium)
-python scripts/preview/shoot.py                               # regera as capturas de media/screenshots/
+npm test                   # testes unitários e de contrato (node --test + esbuild)
+npm run test:integration   # integração no VS Code real (Extension Host + servidor OpenAI falso local)
+npm run test:types         # checagem de tipos de test/ e integration/
+python scripts/preview/verify.py   # verificação funcional e visual da interface (Playwright Python + Chrome/Edge instalados)
+python scripts/preview/shoot.py    # regera as capturas de media/screenshots/
 ```
 
 Estrutura do repositório:
@@ -482,13 +494,21 @@ axon-wiki/
 ├── LICENSE · CHANGELOG.md · README.md
 ```
 
-Documentação para quem quer entender ou contribuir:
+Documentação para quem quer entender ou contribuir está em [`docs/`](docs/README.md) e nos arquivos abaixo.
 
-- [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): contratos, pipeline, estrutura da wiki, protocolo do painel e definição de pronto.
-- [`docs/ESTUDO-LLM-WIKI.md`](docs/ESTUDO-LLM-WIKI.md): origem do padrão LLM Wiki, Graph View do Obsidian e decisões de produto.
-- [`docs/PLANO-QA.md`](docs/PLANO-QA.md): matriz de testes, severidades e lacunas conhecidas.
-- [`docs/TESTES.md`](docs/TESTES.md): runbook de testes unitários e de integração.
-- [`CHANGELOG.md`](CHANGELOG.md): histórico de versões.
+## Documentação
+
+| Documento | O que você encontra |
+| --- | --- |
+| [`docs/README.md`](docs/README.md) | Índice da documentação e mapa de quem escreve cada documento. |
+| [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) | Contratos, pipeline, estrutura da wiki, protocolo do painel e definição de pronto. |
+| [`docs/ESTUDO-LLM-WIKI.md`](docs/ESTUDO-LLM-WIKI.md) | Origem do padrão LLM Wiki, Graph View do Obsidian e decisões de produto. |
+| [`docs/PLANO-QA.md`](docs/PLANO-QA.md) | Matriz de testes, severidades e lacunas conhecidas. |
+| [`docs/TESTES.md`](docs/TESTES.md) | Runbook de testes unitários e de integração. |
+| [`docs/REVISAO-CHECKLIST.md`](docs/REVISAO-CHECKLIST.md) | Checklist de revisão por prioridade: segurança, qualidade, UX, acessibilidade, empacotamento e publicação. |
+| [`docs/REVISAO-FASE1.md`](docs/REVISAO-FASE1.md) | Revisão antecipada da Fase 1 com achados e parecer do Revisor. |
+| [`SECURITY.md`](SECURITY.md) | Como relatar uma vulnerabilidade e quais versões recebem correção. |
+| [`CHANGELOG.md`](CHANGELOG.md) | Histórico de versões. |
 
 ## Licença e créditos
 
@@ -500,5 +520,5 @@ Documentação para quem quer entender ou contribuir:
 ---
 
 <p align="center">
-  <sub>Feito com cuidado por <strong>Gomes develop</strong> · Axon Wiki · um produto Cérebro Studio</sub>
+  <sub>Feito com cuidado por <strong>Gomes-desenv</strong> · Axon Wiki · um produto Cérebro Studio</sub>
 </p>

@@ -14,5 +14,9 @@ esbuild.js
 *.vsix
 out-test/**
 .axon-preview/**
+media/obsidian-graph-reference.png
 media/banner.svg
 media/logo.svg
+package-lock.json
+SECURITY.md
+CONTRIBUTING.md

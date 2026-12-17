@@ -1,5 +1,7 @@
 # Runbook de testes — Axon Wiki
 
+> **Axon Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
+
 Este documento descreve a infraestrutura de testes da extensão **Axon Wiki**
 (`cerebro-studio.axon-wiki`), entregue pela QA na Fase 1 e usada na Fase 2 para
 validar `src/` de verdade.
@@ -163,10 +165,20 @@ prova isso.
 
 ### 3.5 Estado atual (17/12/2026)
 
-`node test/run.mjs` → 11 testes, 11 aprovados (fixtures, fake provider, fake fetch,
-casos de borda de filesystem, oráculos de frontmatter/wikilinks, stub do `vscode`).
-`tsc -p test/tsconfig.test.json --noEmit` → exit 0. O smoke não importa `src/`; os
-testes de contrato dos módulos reais de `src/` entram na Fase 2 (ver §3.3).
+`node test/run.mjs` → 34 testes, 34 aprovados.
+Arquivos adicionados na Fase 2:
+`test/unit/01-json-path-text.test.ts`,
+`test/unit/02-scanner-cache-raw.test.ts`,
+`test/unit/03-normalize-writer-graph.test.ts`,
+`test/unit/04-llm-providers.test.ts`,
+`test/unit/05-ingest-retrieval-lint.test.ts` e
+`test/unit/06-config-panel-state.test.ts`.
+Nova interface validada: barra animada de progresso, fila da geração ativa,
+configuração da pasta central `axon.outputRoot`, nome da pasta da wiki e aba
+`Wikis` com lista das gerações já registradas.
+Cobertura principal: varredura, snapshot/manifesto, cache, JSON, normalização,
+fusões, grafo, provedores HTTP, VS Code LM, ingestão, consulta, lint e segredos.
+`tsc -p test/tsconfig.test.json --noEmit` → exit 0.
 
 ---
 
@@ -338,6 +350,11 @@ do próprio teste, corrigidas em `integration/suite/04-generate.ts`:
 **Reexecução:** `29 passou, 0 falhou, 0 pulado`, exit 0, 14,4 s, no VS Code 1.151.0
 (perfil temporário isolado, `--skip-build` sobre o `out/extension.js` compilado).
 Relatório em `out-test/integration-report.json`.
+
+**Fase 2, reexecução final:** o harness passou a validar também a CSP do painel
+(`style-src ${webview.cspSource} 'unsafe-inline'`) e o fallback `<noscript>`.
+Resultado atual: `30 passou, 0 falhou, 0 pulado`, exit 0, no VS Code 1.151.0,
+duração de 10,2 s. Relatório atualizado em `out-test/integration-report.json`.
 
 ---
 
