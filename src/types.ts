@@ -559,7 +559,7 @@ export interface LintReport {
   reportPath: string;
 }
 
-export type SemanticReviewKind = 'possible-staleness' | 'coverage-gap';
+export type SemanticReviewKind = 'possible-staleness' | 'coverage-gap' | 'possible-contradiction';
 export type SemanticReviewSeverity = 'low' | 'medium';
 
 export interface SemanticReviewFinding {

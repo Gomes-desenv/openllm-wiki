@@ -9,6 +9,7 @@ import { writeRawSnapshot, readManifest } from '../../src/pipeline/rawStore';
 
 test('UT-SCANNER-01: classificação, domínio, segredo e binário', () => {
   assert.equal(classifyFile('README.md')?.group, 'doc');
+  assert.deepEqual(classifyFile('Xxx.py.md'), { language: 'markdown', group: 'doc' }, 'a extensão final .md deve prevalecer sobre .py');
   assert.equal(classifyFile('app.ts')?.group, 'code');
   assert.equal(classifyFile('dados.csv')?.group, 'data');
   assert.equal(detectDomain([{ group: 'code' }, { group: 'code' }, { group: 'doc' }]), 'software');

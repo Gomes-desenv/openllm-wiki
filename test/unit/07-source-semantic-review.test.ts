@@ -33,10 +33,11 @@ test('semantic review bounds citations, saves a traceable report, and logs the r
   await writeFile(join(root, 'raw', 'manifest.json'), JSON.stringify({ version: 1, generatedAt: '2026-01-01', sourceRoot: root, folderName: 'source', domain: 'general', files: [{ path: 'docs/api.md', rawPath: 'raw/sources/docs/api.md', sha256: 'a'.repeat(64), bytes: 2, chars: 2, language: 'markdown', group: 'doc' }], skipped: [] }));
   const provider = new FakeLlmProvider({ script: [JSON.stringify({ findings: [
     { kind: 'possible-staleness', severity: 'medium', title: 'Version claim', rationale: 'The page states API v1.', suggestedCheck: 'Check the current API version.', pagePaths: ['wiki/overview.md', 'wiki/../../secret.md'], sourcePaths: ['docs/api.md', '../outside'] },
+    { kind: 'possible-contradiction', severity: 'medium', title: 'Conflicting API versions', rationale: 'The overview says v1 while a source page cites v2.', suggestedCheck: 'Compare the cited source passages.', pagePaths: ['wiki/overview.md'], sourcePaths: ['docs/api.md'] },
   ] })] });
   const report = await reviewWikiSemantics({ kbPath: root, provider, now: new Date('2026-12-17T00:00:00Z') });
   assert.equal(provider.callCount, 1);
-  assert.equal(report.findings.length, 1);
+  assert.equal(report.findings.length, 2);
   assert.deepEqual(report.findings[0]?.pagePaths, ['wiki/overview.md']);
   assert.deepEqual(report.findings[0]?.sourcePaths, ['docs/api.md']);
   assert.match(provider.calls[0]?.system ?? '', /not factual|factual validation/);

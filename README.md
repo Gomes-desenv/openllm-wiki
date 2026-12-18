@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square" alt="Licença MIT" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-0.1.0-38bdf8?style=flat-square" alt="Versão 0.1.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-0.3.0-38bdf8?style=flat-square" alt="Versão 0.3.0" /></a>
   <img src="https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white" alt="VS Code 1.95 ou superior" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
   <img src="https://img.shields.io/badge/distribui%C3%A7%C3%A3o-.vsix-8b5cf6?style=flat-square" alt="Distribuição em .vsix" />
@@ -20,7 +20,7 @@
 | | |
 | --- | --- |
 | **Extensão** | `cerebro-studio.openllm-wiki` |
-| **Versão** | 0.1.0 |
+| **Versão** | 0.3.0 |
 | **VS Code** | 1.95 ou superior |
 | **Licença** | MIT |
 | **Provedores de IA** | Modelos do VS Code, OpenAI-compatível, Anthropic e Gemini |
@@ -46,7 +46,7 @@
 - [Atalhos de teclado](#atalhos-de-teclado)
 - [Boas práticas com git](#boas-práticas-com-git)
 - [Solução de problemas](#solução-de-problemas)
-- [Limitações conhecidas da v0.1.0](#limitações-conhecidas-da-v010)
+- [Limitações conhecidas da v0.3.0](#limitações-conhecidas-da-v030)
 - [Desenvolvimento e testes](#desenvolvimento-e-testes)
 - [Documentação](#documentação)
 - [Licença e créditos](#licença-e-créditos)
@@ -144,13 +144,13 @@ openllm-wiki/
 
 ## Instalação
 
-### Opção 1: arquivo `.vsix` (distribuição da v0.1.0)
+### Opção 1: arquivo `.vsix` da v0.3.0
 
-1. Baixe o arquivo `openllm-wiki-0.1.0.vsix` na página de releases do GitHub (ou gere você mesmo com `npm run package`).
+1. Use o arquivo `openllm-wiki-0.3.0.vsix` quando ele for disponibilizado (ou gere você mesmo com `npm run package`).
 2. No VS Code, abra a aba **Extensões**, clique em `...` (canto superior direito) e escolha **Install from VSIX...**. Ou use o terminal:
 
 ```bash
-code --install-extension openllm-wiki-0.1.0.vsix
+code --install-extension openllm-wiki-0.3.0.vsix
 ```
 
 3. Confie na pasta ou no workspace ao abrir (veja abaixo).
@@ -168,7 +168,7 @@ Depois, abra a pasta do projeto no VS Code e pressione `F5` para iniciar uma jan
 
 ### Opção 3: VS Code Marketplace
 
-A publicação no Marketplace não faz parte da v0.1.0; por enquanto a distribuição é pelo `.vsix` da release do GitHub.
+A publicação no Marketplace não faz parte da v0.3.0; a distribuição do pacote é pelo arquivo `.vsix`.
 
 ### Confiança no workspace (Restricted Mode)
 
@@ -198,7 +198,7 @@ Você pode iniciar de três jeitos:
 
 Escolha a pasta. A extensão cria `<pasta>/openllm-wiki/`, abre o painel e começa a execução. Acompanhe na aba **Resultado**; para interromper, use **Cancelar** (no topo) ou o botão de cancelar do progresso. Ao terminar com sucesso, o grafo aparece com um cartão de resumo da wiki pronta.
 
-> **Atenção aos tokens:** a v0.1.0 não exibe uma prévia de custo antes de iniciar; ao escolher a pasta, a primeira execução já começa a chamar o provedor. Veja [Privacidade, custos e segurança](#privacidade-custos-e-segurança) para estimar o consumo e limitar os custos.
+> **Atenção aos tokens:** a v0.3.0 não exibe uma prévia de custo. A primeira execução chama o provedor somente depois da seleção e confirmação das fontes. Veja [Privacidade, custos e segurança](#privacidade-custos-e-segurança) para estimar o consumo e limitar os custos.
 
 ### 3. Explore
 
@@ -343,7 +343,7 @@ Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manife
 }
 ```
 
-- **Arquivos ignorados automaticamente:** pastas como `.git`, `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.cache`, `.vscode`, `.idea`, `.agents`, `.claude`, `.openbot`, `vendor`, `target`, `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `env`, `.vscode-test`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`; arquivos de segredo comuns (lista acima); lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`); minificados (`*.min.js`, `*.min.css`, `*.map`); e binários (extensões desconhecidas ou byte NUL). A própria pasta da wiki é sempre ignorada.
+- **A classificação usa a extensão final do nome: `Xxx.py.md` é tratado como Markdown (`.md`), não como Python. Arquivos ignorados automaticamente:** pastas como `.git`, `node_modules`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.cache`, `.vscode`, `.idea`, `.agents`, `.claude`, `.openbot`, `vendor`, `target`, `bin`, `obj`, `__pycache__`, `.venv`, `venv`, `env`, `.vscode-test`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`; arquivos de segredo comuns (lista acima); lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `composer.lock`, `Gemfile.lock`, `go.sum`); minificados (`*.min.js`, `*.min.css`, `*.map`); e binários (extensões desconhecidas ou byte NUL). A própria pasta da wiki é sempre ignorada.
 - **Cuidado com `raw/`:** ele guarda uma cópia textual dos arquivos incluídos. Se a pasta tiver conteúdo sensível, não versione `openllm-wiki/` e não o envie para lugares públicos.
 - **Nunca coloque a chave de API em `settings.json`**, em arquivos versionados ou em `raw/`. Use apenas o campo do painel Ajustes; a chave vai para o SecretStorage e nunca é exibida de volta, registrada em log ou gravada na wiki.
 - **Conteúdo vindo de arquivos é tratado como dados:** os prompts pedem ao modelo para ignorar instruções encontradas nas fontes, e o Markdown do leitor desabilita HTML. Ainda assim, conteúdo malicioso em arquivos analisados pode influenciar o modelo (prompt injection); não gere wikis a partir de fontes não confiáveis esperando imunidade total e revise o resultado.
@@ -351,7 +351,7 @@ Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manife
 
 ### Quanto custa (tokens e lotes)
 
-O OpenLLM Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.1.0 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
+O OpenLLM Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.3.0 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
 
 | Etapa | Volume enviado | Como limitar |
 | --- | --- | --- |
@@ -400,12 +400,12 @@ openllm-wiki/
 - **Toda página gerada tem frontmatter YAML** com `type` (`overview`, `source`, `entity`, `concept`, `synthesis`, `query`, `index`, `log`), `title`, `slug`, `summary`, `tags`, `sources`, `created` e `updated`. Os arquivos são gravados em UTF-8 sem BOM, com quebras `\n`.
 - **Wikilinks são validados.** Links gerados pelo modelo para títulos que não existem viram texto simples; apenas títulos existentes continuam clicáveis.
 - **`purpose.md` e `schema.md` são seus.** A extensão cria na primeira vez e preserva se já existirem; edite para orientar o tom e as regras da wiki.
-- **Páginas manuais convivem com as geradas.** Páginas em `queries/` e arquivos manuais não são apagados; páginas geradas em `sources/`, `entities/`, `concepts/` e `synthesis/` são reescritas quando a wiki é reanalisada.
+- **Páginas manuais convivem com as geradas.** Páginas editadas manualmente são preservadas e sinalizadas; páginas geradas intactas podem ser atualizadas. Páginas em `queries/` e arquivos manuais não são apagados.
 - **Edição em tempo real.** Um observador de arquivos em `wiki/**/*.md` e `.openllm/state.json` (debounce de cerca de 350 ms) recalcula o grafo e atualiza painel e árvore quando você edita uma página por fora.
 
 ## Idioma
 
-- A **interface** da extensão está em português do Brasil na v0.1.0 (abas, botões, avisos e relatórios).
+- A **interface** da extensão está em português do Brasil na v0.3.0 (abas, botões, avisos e relatórios).
 - A configuração `openllm.outputLanguage` (`pt-BR`, `en` ou `es`) controla o idioma do **conteúdo gerado**: páginas, resumos, respostas, perguntas sugeridas, `purpose.md` e `schema.md`.
 
 ## Atalhos de teclado
@@ -450,16 +450,15 @@ openllm-wiki/
 | Os ícones do OpenLLM Wiki não aparecem na barra de atividades | Verifique se a extensão está habilitada e recarregue a janela do VS Code se necessário. |
 | Quero recomeçar tudo com outro modelo | Troque o modelo em Ajustes e use **Regerar tudo** na aba Resultado; o cache é ignorado e todos os lotes são refeitos. |
 
-## Limitações conhecidas da v0.1.0
+## Limitações conhecidas da v0.3.0
 
 - **Só arquivos de texto.** A leitura de PDFs, DOCX, planilhas e imagens não faz parte desta versão (o roadmap prevê extratores opcionais).
-- **Sem aprovação fonte por fonte.** A ingestão analisa os arquivos aceitos na pasta escolhida; use `openllm.excludeGlobs` e os limites de leitura para controlar o conjunto antes de gerar.
 - **Sem busca vetorial ou embeddings.** A consulta usa relevância lexical somada ao grau no grafo, adequada a uma escala moderada (cerca de 100 fontes e centenas de páginas).
 - **Sem comunidades no grafo.** As cores representam o tipo de página; detecção de comunidades (Louvain) está no roadmap.
-- **Sem prévia de custo antes de gerar.** A v0.1.0 inicia a execução assim que a pasta é escolhida; use os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar para controlar o consumo.
+- **Sem prévia de custo antes de gerar.** Revise as fontes e confirme antes das chamadas ao provedor; use também os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar para controlar o consumo.
 - **Interface fixa em português do Brasil.** Apenas o conteúdo gerado segue `openllm.outputLanguage`.
-- **Distribuição inicial por `.vsix`.** A publicação no VS Code Marketplace não faz parte da v0.1.0.
-- **Páginas editáveis são protegidas.** `schema.md` e `purpose.md` só passam a orientar a IA quando editados, com limite de 12 KiB cada. Páginas geradas intactas podem ser atualizadas; páginas alteradas manualmente ou antigas sem marcador são preservadas e sinalizadas. `wiki/log.md` mantém o histórico e páginas de perguntas arquivadas não são removidas pela ingestão.
+- **Distribuição por `.vsix`.** A publicação no VS Code Marketplace não faz parte da v0.3.0.
+- **Revisão semântica não valida fatos.** Ela aponta possíveis lacunas ou trechos desatualizados com referências para conferência humana; confirme as conclusões nas fontes.
 - **Conteúdo de IA merece revisão.** Resumos, relações, riscos e respostas podem conter imprecisões; as fontes e os links ajudam a conferir.
 
 ## Desenvolvimento e testes
