@@ -228,6 +228,7 @@ export function classifyFile(fileName: string): ExtInfo | null {
   if (/^(readme|changelog|contributing|license|licence|notice|authors)([.-].*)?$/i.test(lower)) {
     return { language: lower.endsWith('.md') ? 'markdown' : 'text', group: 'doc' };
   }
+  // Classify by the rightmost suffix only: `Xxx.py.md` is Markdown, not Python.
   const ext = path.extname(lower);
   if (ext && EXT_TABLE[ext]) {
     return EXT_TABLE[ext];

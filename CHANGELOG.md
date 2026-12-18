@@ -5,11 +5,11 @@
 ### Adicionado
 
 - Revisão de saúde com candidatos semânticos para lacunas de cobertura, possíveis contradições e alegações possivelmente desatualizadas, sempre com referências e confirmação humana.
-- Teste de classificação que garante que `Xxx.py.md` é reconhecido pela extensão final `.md`.
+- Classificação explícita pelo sufixo final; teste cobre `Xxx.py.md` como Markdown.
 
 ### Corrigido
 
-- A classificação de arquivos compostos respeita o sufixo mais à direita; extensões anteriores não sobrepõem o formato final.
+- Documentada a regra de sufixo final para evitar confusão com extensões anteriores no nome.
 
 Todas as mudanças notáveis do OpenLLM Wiki são registradas neste arquivo. O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
