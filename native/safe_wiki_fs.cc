@@ -732,7 +732,7 @@ Napi::Value WriteFileImpl(const Napi::CallbackInfo& info, bool withHook) {
   }
 }
 
-Napi::Value WriteFile(const Napi::CallbackInfo& info) {
+Napi::Value WriteWikiFile(const Napi::CallbackInfo& info) {
   return WriteFileImpl(info, false);
 }
 
@@ -740,7 +740,7 @@ Napi::Value WriteFileWithHook(const Napi::CallbackInfo& info) {
   return WriteFileImpl(info, true);
 }
 
-Napi::Value ReadFile(const Napi::CallbackInfo& info) {
+Napi::Value ReadWikiFile(const Napi::CallbackInfo& info) {
   const Napi::Env env = info.Env();
   try {
     if (info.Length() != 2) throw std::runtime_error("readFile espera root e caminho relativo.");
@@ -840,9 +840,9 @@ Napi::Value RemoveEntry(const Napi::CallbackInfo& info) {
 }  // namespace
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
-  exports.Set("writeFile", Napi::Function::New(env, WriteFile));
+  exports.Set("writeFile", Napi::Function::New(env, WriteWikiFile));
   exports.Set("writeFileWithHook", Napi::Function::New(env, WriteFileWithHook));
-  exports.Set("readFile", Napi::Function::New(env, ReadFile));
+  exports.Set("readFile", Napi::Function::New(env, ReadWikiFile));
   exports.Set("rename", Napi::Function::New(env, RenameFile));
   exports.Set("makeDirectory", Napi::Function::New(env, MakeDirectory));
   exports.Set("kind", Napi::Function::New(env, GetKind));
