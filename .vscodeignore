@@ -12,6 +12,7 @@ tsconfig*.json
 esbuild.js
 .gitignore
 *.vsix
+baixei-aqui/**
 out-test/**
 .openllm-preview/**
 media/obsidian-graph-reference.png

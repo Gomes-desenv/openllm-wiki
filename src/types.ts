@@ -99,6 +99,7 @@ export interface GenerationQueueItem {
   id: string;
   kbPath: string;
   sourceRoot: string;
+  changedPaths?: string[];
   name: string;
   status: 'queued' | 'running' | 'done' | 'error' | 'cancelled';
   force: boolean;
@@ -592,6 +593,29 @@ export interface SemanticReviewUiState {
   error?: string;
 }
 
+export interface WikiDiffFile {
+  path: string;
+  status: 'added' | 'updated' | 'removed';
+  additions: string[];
+  removals: string[];
+  reordered?: boolean;
+}
+
+export interface WikiUpdateDiff {
+  changedSources: string[];
+  files: WikiDiffFile[];
+  truncated: boolean;
+  proposalId?: string;
+  requiresDecision?: boolean;
+}
+
+export interface SourceChangesPending {
+  changedPaths: string[];
+  sourceRoot?: string;
+  reviewQueued: boolean;
+  reviewPending: boolean;
+}
+
 /* -------------------------------------------------------------------------- */
 /*                              Consulta (Query)                              */
 /* -------------------------------------------------------------------------- */
@@ -631,6 +655,11 @@ export interface InitPayload {
   extensionVersion: string;
 }
 
+export interface NoticeAction {
+  id: 'openSettings';
+  label: string;
+}
+
 export type ExtToWebview =
   | { type: 'init'; payload: InitPayload }
   | { type: 'page'; page: WikiPageContent }
@@ -644,9 +673,11 @@ export type ExtToWebview =
   | { type: 'testResult'; ok: boolean; message: string; model?: string }
   | { type: 'lint'; report: LintReport }
   | { type: 'semanticReview'; state: SemanticReviewUiState }
+  | { type: 'wikiUpdateDiff'; diff: WikiUpdateDiff }
+  | { type: 'sourceChangesPending'; state: SourceChangesPending }
   | { type: 'ask'; payload: AskResponsePayload }
   | { type: 'tab'; tab: PanelTab; pagePath?: string; openAsk?: boolean }
-  | { type: 'notice'; kind: 'info' | 'success' | 'warn' | 'error'; message: string };
+  | { type: 'notice'; kind: 'info' | 'success' | 'warn' | 'error'; message: string; action?: NoticeAction };
 
 export type WebviewToExt =
   | { type: 'ready' }
@@ -665,6 +696,10 @@ export type WebviewToExt =
   | { type: 'lint' }
   | { type: 'semanticReview' }
   | { type: 'cancelSemanticReview' }
+  | { type: 'reviewSourceChanges' }
+  | { type: 'applyWikiUpdate'; proposalId: string }
+  | { type: 'editWikiUpdate'; proposalId: string }
+  | { type: 'rejectWikiUpdate'; proposalId: string }
   | { type: 'openExternal'; url: string }
   | { type: 'saveSettings'; request: SaveSettingsRequest }
   | { type: 'testConnection'; provider: ProviderId }

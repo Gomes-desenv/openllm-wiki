@@ -124,7 +124,8 @@ openllm-wiki/
 - **Resultado de cada execução (aba Resultado).** Progresso por etapa com porcentagem, lotes analisados e do cache, cancelar, métricas finais, conexões mais fortes (top hubs), principais descobertas, riscos e lacunas, perguntas abertas, limites e arquivos ignorados por motivo. Ao terminar, um cartão com o resumo aparece sobre o grafo.
 - **Perguntar à Wiki.** A consulta seleciona até 8 páginas relevantes (relevância lexical + grau no grafo), responde no idioma configurado, cita as fontes e permite salvar a resposta em `wiki/queries/` com um clique, atualizando índice, log e grafo.
 - **Lint sem IA.** Relatório em `.openllm/lint.md` com órfãos, links quebrados, páginas sem fontes, contradições registradas e perguntas sugeridas; tambem anexa uma entrada ao log. Não consome tokens.
-- **Revisão antes da ingestão.** Antes de qualquer chamada ao modelo, confira a lista de arquivos, a prévia do conteúdo e desmarque fontes. Uma confirmação informa o que será enviado e os efeitos de uma reanálise.
+- **Revisão antes da ingestão.** Antes de qualquer chamada ao modelo, confira a lista e a prévia dos arquivos. Na atualização automática, todas as fontes existentes permanecem selecionadas para preservar a wiki; alterações e até 2 conexões no grafo são sinalizadas. Lotes inalterados podem usar o cache, mas a síntese geral pode exigir uma chamada.
+- **Proposta revisável antes de gravar.** Quando as fontes mudam, o painel mostra um alerta neon, prepara uma proposta em área temporária e exibe um diff no estilo da extensão. A wiki atual só muda depois de **Aplicar**; você também pode **Editar antes de aplicar** ou **Rejeitar**.
 - **Revisão semântica opcional.** Uma ação separada do lint envia páginas da wiki e caminhos do manifesto ao modelo configurado; não envia os snapshots `raw/`. Sugere possíveis trechos desatualizados ou lacunas, com referências a páginas e fontes. O relatório fica em `.openllm/semantic-review.md` e no log. São hipóteses para conferência humana, não validação factual.
 - **Árvore nativa na barra lateral.** Ícone próprio do OpenLLM Wiki na barra de atividades, com grupos por tipo e abertura de páginas com um clique. Sem wiki, mostra a tela de boas-vindas com os botões para gerar ou configurar.
 - **Quatro provedores de IA.** Modelos do próprio VS Code (`vscode.lm`), qualquer endpoint compatível com OpenAI (OpenAI, OpenRouter, Groq, DeepSeek, Ollama, LM Studio...), Anthropic e Google Gemini.
@@ -216,8 +217,14 @@ Use **Perguntar à Wiki** (botão no topo do painel, ícone na barra lateral ou 
 Clique em **Reanalisar** no topo do painel (ou rode **OpenLLM Wiki: Gerar Wiki da Pasta...** de novo na mesma pasta). A extensão compara os hashes dos arquivos:
 
 - **nada mudou:** nenhuma chamada à IA é feita; as páginas são reaproveitadas e o resultado marca "reaproveitada do cache";
-- **algo mudou:** apenas os lotes alterados vão ao modelo e a síntese é refeita;
+- **algo mudou:** um alerta neon avisa as fontes alteradas. Após sua confirmação, a extensão monta uma proposta com diff e pede decisão antes de gravar;
 - **quer começar do zero:** na aba Resultado, use **Regerar tudo** (ignora o cache e chama o modelo para todos os lotes).
+
+Uma proposta pendente, incluindo edições feitas nela, é preservada ao trocar de wiki ou reiniciar o VS Code. Ao reabrir, a extensão compara as fontes locais com o manifesto sem chamar IA. Se a wiki ou as fontes mudaram depois da prévia, a aplicação é bloqueada para evitar sobrescrever alterações. A atualização revisável exige manter todas as fontes selecionadas; uma seleção parcial é bloqueada.
+
+Se o processo da extensão for interrompido durante a aplicação, ao reabrir a wiki a extensão tenta restaurar a versão anterior e mantém a proposta e cópias de segurança em uma pasta `.openllm-recovered-*`. Se a aplicação já havia terminado, a versão aplicada é mantida e a cópia da proposta é marcada como concluída. A recuperação bloqueia arquivos alterados ou registros não reconhecidos e informa onde estão as cópias para revisão manual. Se a própria recuperação for interrompida, ela também exige revisão manual; não apague essas pastas antes de conferir os arquivos.
+
+Feche outras janelas ou programas que possam editar a mesma wiki durante a aplicação ou a recuperação. Edições simultâneas por programas externos não podem ser protegidas integralmente; a recuperação não garante proteção contra queda de energia ou falha do disco.
 
 ### 6. Verifique a saúde da wiki (lint)
 

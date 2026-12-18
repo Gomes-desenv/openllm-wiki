@@ -22,6 +22,7 @@ import type {
   KbInfo,
   LintReport,
   LlmErrorCode,
+  NoticeAction,
   PanelTab,
   ProviderId,
   RunProgressEvent,
@@ -33,6 +34,7 @@ import type {
   WikiPageContent,
   WikiPageMeta,
   WikiLibraryItem,
+  WikiUpdateDiff,
 } from './types';
 import {
   buildProvider,
@@ -45,10 +47,18 @@ import {
 import { isLlmError, providerLabel, toLlmError } from './llm/errors';
 import { runLint } from './pipeline/lint';
 import { scanFolder } from './pipeline/scanner';
-import { selectReviewedSources } from './pipeline/sourceReview';
+import { hasScannableSourcesInScope, preservesIncrementalInventory, reviewedSourcesUnchanged, selectReviewedSources } from './pipeline/sourceReview';
 import { reviewWikiSemantics } from './pipeline/semanticReview';
 import { askWiki, saveQueryAnswer } from './pipeline/ask';
 import { ingestWiki } from './pipeline/ingest';
+import { createWikiUpdateDiff, sourcesWithinTwoConnections } from './pipeline/wikiDiff';
+import { applyManagedWikiArtifacts, hashManagedWikiArtifacts, recoverInterruptedWikiApply } from './pipeline/wikiApply';
+import { readManifest } from './pipeline/rawStore';
+import {
+  changedManifestSources, fingerprintSources, fingerprintsUnchanged, loadProposalRecords, matchesReviewedInventory,
+  retireProposalRecord, saveProposalRecord,
+} from './pipeline/proposalStore';
+import type { SourceFingerprint, StoredProposal } from './pipeline/proposalStore';
 import { buildWikiGraph, getPageContent, persistGraph, resolvePagePath } from './pipeline/graph';
 import { kbInfoFromState, isWikiFolder, readState } from './pipeline/state';
 import { cleanRelPath, isSafeRelPath, resolveInside, toPosix } from './util/paths';
@@ -67,6 +77,19 @@ const VALID_PROVIDERS: readonly ProviderId[] = ['vscode-lm', 'openai', 'anthropi
 
 interface SourcePickItem extends vscode.QuickPickItem {
   path: string;
+}
+
+interface PendingWikiProposal {
+  id: string;
+  queueItemId: string;
+  kbPath: string;
+  sourceRoot: string;
+  changedPaths: string[];
+  stagedKbPath: string;
+  beforeSnapshotHash: string;
+  sourceRevision: number;
+  reviewedSources: SourceFingerprint[];
+  diff: WikiUpdateDiff;
 }
 
 function emptyGraph(): GraphData {
@@ -158,6 +181,10 @@ function isPanelTab(value: unknown): value is PanelTab {
   return typeof value === 'string' && (VALID_TABS as readonly string[]).includes(value);
 }
 
+function normalizeSourcePath(value: string): string {
+  return String(value || '').replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+}
+
 interface Snapshot {
   kb: KbInfo | null;
   pages: WikiPageMeta[];
@@ -181,6 +208,7 @@ export class OpenLlmPanel {
 
   private panel: vscode.WebviewPanel | undefined;
   private webviewReady = false;
+  private readonly pendingNotices: Extract<ExtToWebview, { type: 'notice' }>[] = [];
   private panelDisposables: vscode.Disposable[] = [];
   private kbPath: string | null = null;
   private activeTab: PanelTab = 'wiki';
@@ -197,12 +225,23 @@ export class OpenLlmPanel {
   private askAbort: AbortController | null = null;
   private readonly lastPagePath = new Map<string, string>();
   private watcherDisposables: vscode.Disposable[] = [];
+  private sourceWatcherDisposables: vscode.Disposable[] = [];
+  private sourceWatcherGeneration = 0;
+  private sourceChangeTimer: NodeJS.Timeout | undefined;
+  private pendingSourceChanges = new Set<string>();
+  private readonly sourceChangesByKb = new Map<string, Set<string>>();
+  private sourceChangeRevision = 0;
+  private sourcePromptInFlight = false;
   private watchTimer: NodeJS.Timeout | undefined;
   private lastNotifiedError: string | null = null;
   private library: WikiLibraryItem[] = [];
   private generationQueue: GenerationQueueItem[] = [];
   private readonly reviewedScans = new Map<string, ScanResult>();
+  private readonly reviewedScanRevisions = new Map<string, number>();
   private readonly pendingSourceReviews = new Set<string>();
+  private readonly reviewQueuedByKb = new Set<string>();
+  private readonly pendingWikiProposals = new Map<string, PendingWikiProposal>();
+  private readonly applyingWikiProposals = new Set<string>();
   private activeQueueItemId: string | null = null;
   private processingQueue = false;
 
@@ -211,6 +250,7 @@ export class OpenLlmPanel {
     private readonly tree: OpenLlmTreeProvider
   ) {
     this.loadLibrary();
+    this.context.subscriptions.push({ dispose: () => this.disposeSourceWatcher() });
   }
 
   /* ---------------------------------------------------------------------- */
@@ -227,6 +267,27 @@ export class OpenLlmPanel {
 
   isRunning(): boolean {
     return this.runState.status === 'running';
+  }
+
+  showNotice(
+    kind: 'info' | 'success' | 'warn' | 'error',
+    message: string,
+    action?: NoticeAction
+  ): void {
+    if (!this.panel) {
+      this.show(this.activeTab);
+    }
+    const notice: Extract<ExtToWebview, { type: 'notice' }> = {
+      type: 'notice',
+      kind,
+      message,
+      ...(action ? { action } : {}),
+    };
+    if (this.webviewReady) {
+      this.post(notice);
+    } else {
+      this.pendingNotices.push(notice);
+    }
   }
 
   /** Abre (ou revela) o painel na aba pedida. */
@@ -313,10 +374,8 @@ export class OpenLlmPanel {
     this.panelDisposables = [];
     this.panel = undefined;
     this.webviewReady = false;
+    this.pendingNotices.length = 0;
     this.pendingOpenAsk = false;
-    if (OpenLlmPanel.instance === this) {
-      OpenLlmPanel.instance = undefined;
-    }
   }
 
   private buildHtml(webview: vscode.Webview): string {
@@ -365,8 +424,12 @@ export class OpenLlmPanel {
     }
   }
 
-  private notice(kind: 'info' | 'success' | 'warn' | 'error', message: string): void {
-    this.post({ type: 'notice', kind, message });
+  private notice(
+    kind: 'info' | 'success' | 'warn' | 'error',
+    message: string,
+    action?: NoticeAction
+  ): void {
+    this.showNotice(kind, message, action);
   }
 
   /* ---------------------------------------------------------------------- */
@@ -378,8 +441,22 @@ export class OpenLlmPanel {
     const next = kbPath ? path.resolve(kbPath) : null;
     if (next === this.kbPath) {
       await this.updateHasWiki();
+      this.postSourceChangesState();
       return;
     }
+    if (this.applyingWikiProposals.size) {
+      throw new Error('Aguarde a aplicação da proposta terminar antes de trocar de wiki.');
+    }
+    if (next) {
+      try {
+        for (const message of await recoverInterruptedWikiApply(next)) this.recoveryWarning(message);
+      } catch (error) {
+        const message = safeErrorMessage(error);
+        void vscode.window.showErrorMessage(message);
+        throw error;
+      }
+    }
+    if (this.kbPath) this.sourceChangesByKb.set(this.kbPath.toLowerCase(), this.pendingSourceChanges);
     this.kbPath = next;
     try {
       await this.context.workspaceState.update(KB_STATE_KEY, next ?? undefined);
@@ -397,12 +474,19 @@ export class OpenLlmPanel {
     this.semanticReviewAbort = null;
     this.pendingSemanticReview = false;
     this.pendingOpenAsk = false;
+    this.pendingSourceChanges = next ? this.sourceChangesByKb.get(next.toLowerCase()) ?? new Set<string>() : new Set<string>();
+    if (next) this.sourceChangesByKb.set(next.toLowerCase(), this.pendingSourceChanges);
+    this.sourcePromptInFlight = false;
     this.setupWatcher();
+    await this.setupSourceWatcher();
+    if (next) await this.recoverSourceReviewState(next);
+    if (this.kbPath !== next) return;
     await this.updateHasWiki();
     await this.refreshWikiState({ resetRunFromDisk: true, sendRun: true, resendPage: false, persistGraph: false });
     if (next) {
       await this.registerInLibrary(next);
     }
+    this.postSourceChangesState();
   }
 
   private loadLibrary(): WikiLibraryItem[] {
@@ -502,11 +586,13 @@ export class OpenLlmPanel {
     if (!outputRoot) {
       return true;
     }
+
     const root = path.resolve(outputRoot);
     const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => null);
     if (!entries) {
       return false;
     }
+
     for (const entry of entries) {
       if (!entry.isDirectory()) {
         continue;
@@ -554,11 +640,16 @@ export class OpenLlmPanel {
   }
 
   /** Revisa as fontes e só então adiciona cada pasta à fila serial de gerações. */
-  async enqueueGenerationJobs(jobs: Array<{ sourceRoot: string; kbPath: string; force?: boolean }>): Promise<void> {
+  async enqueueGenerationJobs(jobs: Array<{ sourceRoot: string; kbPath: string; force?: boolean; changedPaths?: string[] }>): Promise<number> {
+    let queuedCount = 0;
     for (const job of jobs) {
       const sourceRoot = path.resolve(job.sourceRoot);
       const kbPath = path.resolve(job.kbPath);
       const reviewKey = kbPath.toLowerCase();
+      if (this.hasPendingProposalForKb(kbPath)) {
+        this.notice('warn', 'Já existe uma proposta pendente para esta wiki. Aplique, edite ou rejeite antes de iniciar outra.');
+        continue;
+      }
       const existing = this.generationQueue.find(
         (item) =>
           ['queued', 'running'].includes(item.status) &&
@@ -571,6 +662,7 @@ export class OpenLlmPanel {
       this.pendingSourceReviews.add(reviewKey);
       try {
         const settings = await getPublicSettings(this.context.secrets);
+        const sourceRevision = this.sourceChangeRevision;
         const scan = await scanFolder(sourceRoot, {
           maxFiles: settings.maxFiles,
           maxFileBytes: settings.maxFileBytes,
@@ -583,10 +675,21 @@ export class OpenLlmPanel {
           const ignored = scan.skipped.length ? ` ${scan.skipped.length} arquivo(s) foram ignorados pelo scanner.` : '';
           throw new Error(`Nenhuma fonte textual disponível para revisar.${ignored}`);
         }
+        let incrementalPaths: Set<string> | null = null;
+        const changedSet = new Set((job.changedPaths ?? []).map(normalizeSourcePath));
+        if (job.changedPaths?.length) {
+          const current = await buildWikiGraph(kbPath);
+          incrementalPaths = sourcesWithinTwoConnections(job.changedPaths, current.pages, current.graph);
+          if (!hasScannableSourcesInScope(scan, incrementalPaths)) incrementalPaths = null;
+          if (!incrementalPaths) {
+            this.notice('warn', 'Nenhuma fonte analisável corresponde a estas mudanças. A wiki não foi enviada para análise.');
+            continue;
+          }
+        }
         const items: SourcePickItem[] = scan.files.map((file) => ({
           label: file.path,
           path: file.path,
-          description: `${file.group} · ${file.chars.toLocaleString()} caracteres · ${Math.ceil(file.bytes / 1024)} KB`,
+          description: `${changedSet.has(normalizeSourcePath(file.path)) ? 'ALTERADO · ' : incrementalPaths?.has(normalizeSourcePath(file.path)) ? 'ATÉ 2 CONEXÕES · ' : ''}${file.group} · ${file.chars.toLocaleString()} caracteres · ${Math.ceil(file.bytes / 1024)} KB`,
           detail: file.content.replace(/\s+/g, ' ').trim().slice(0, 220) || '(arquivo sem texto de prévia)',
           picked: true,
         }));
@@ -595,35 +698,51 @@ export class OpenLlmPanel {
           matchOnDescription: true,
           matchOnDetail: true,
           ignoreFocusOut: true,
-          placeHolder: `Revise as ${items.length} fontes. Desmarque o que não deve entrar e pressione Enter.`,
+          placeHolder: incrementalPaths
+            ? `Todas as fontes vêm selecionadas; alterações e até 2 conexões estão sinalizadas.`
+            : `Revise as ${items.length} fontes. Desmarque o que não deve entrar e pressione Enter.`,
           title: `Fontes para ${path.basename(sourceRoot)}`,
         });
         if (!selected) {
+          this.notice('info', 'Seleção cancelada. Nenhum conteúdo foi enviado ao modelo.');
           continue;
         }
         if (selected.length === 0) {
-          void vscode.window.showWarningMessage('Selecione pelo menos uma fonte para gerar a wiki.');
+          this.notice('warn', 'Selecione pelo menos uma fonte para gerar a wiki.');
           continue;
         }
         const reviewedScan = selectReviewedSources(scan, selected.map((item) => item.path));
+        if (job.changedPaths?.length) {
+          const previous = await readManifest(kbPath);
+          if (!previous || !preservesIncrementalInventory(scan, reviewedScan, previous.files.map((file) => file.path))) {
+            throw new Error('A atualização automática precisa manter todas as fontes existentes selecionadas. Para remover fontes, use Reanalisar e confirme a alteração.');
+          }
+        }
         const skippedText = scan.skipped.length
           ? `\n\nO scanner também ignorou ${scan.skipped.length} arquivo(s) por tipo, limite ou segurança.`
           : '';
         const truncationText = scan.truncated ? '\n\nA varredura atingiu um limite configurado; esta prévia representa apenas os arquivos listados.' : '';
         const answer = await vscode.window.showWarningMessage(
-          `O provedor de IA configurado receberá o conteúdo completo dos ${reviewedScan.files.length} arquivo(s) selecionado(s) (${reviewedScan.totalChars.toLocaleString()} caracteres). Arquivos desmarcados não serão enviados.\n\nEm uma reanálise, snapshots raw antigos e páginas geradas podem ser atualizados ou removidos de acordo com esse novo conjunto. Páginas editadas manualmente são preservadas.${skippedText}${truncationText}`,
+          `O provedor de IA configurado receberá o conteúdo dos arquivos selecionados que precisarem de análise: até ${reviewedScan.files.length} arquivo(s) (${reviewedScan.totalChars.toLocaleString()} caracteres). Arquivos desmarcados não serão enviados. Lotes inalterados podem ser reutilizados do cache; a síntese geral pode exigir uma chamada.\n\nEm uma reanálise, snapshots raw antigos e páginas geradas podem ser atualizados ou removidos de acordo com esse novo conjunto. Páginas editadas manualmente são preservadas.${skippedText}${truncationText}`,
           { modal: true },
           'Confirmar e enviar'
         );
         if (answer !== 'Confirmar e enviar') {
+          this.notice('info', 'Envio cancelado. Nenhum conteúdo foi enviado ao modelo.');
           continue;
         }
+        if (job.changedPaths?.length && sourceRevision !== this.sourceChangeRevision) {
+          throw new Error('As fontes mudaram durante a prévia. Revise as fontes novamente.');
+        }
         const id = randomBytes(8).toString('hex');
+        if (job.changedPaths?.length) this.reviewQueuedByKb.add(reviewKey);
         this.reviewedScans.set(id, reviewedScan);
+        this.reviewedScanRevisions.set(id, sourceRevision);
         this.generationQueue.push({
           id,
           sourceRoot,
           kbPath,
+          changedPaths: job.changedPaths ? [...new Set(job.changedPaths.map(normalizeSourcePath))] : undefined,
           name: path.basename(sourceRoot) || 'Wiki',
           status: 'queued',
           force: job.force === true,
@@ -635,6 +754,7 @@ export class OpenLlmPanel {
           finishedAt: null,
           error: null,
         });
+        queuedCount += 1;
       } catch (error) {
         this.notice('error', safeErrorMessage(error));
       } finally {
@@ -648,6 +768,8 @@ export class OpenLlmPanel {
     }
     this.postQueue();
     void this.processGenerationQueue();
+    this.postSourceChangesState();
+    return queuedCount;
   }
 
   private async processGenerationQueue(): Promise<void> {
@@ -676,28 +798,36 @@ export class OpenLlmPanel {
           await fs.mkdir(item.kbPath, { recursive: true });
           await this.setKbPath(item.kbPath);
           this.show('result');
-          await this.runGeneration(item.force, item.sourceRoot, reviewedScan);
-          item.status =
-            this.runState.status === 'done'
-              ? 'done'
-              : this.runState.status === 'cancelled'
-                ? 'cancelled'
-                : 'error';
-          item.percent = this.runState.percent;
-          item.stageLabel = this.runState.stageLabel;
-          item.message = this.runState.message;
-          item.error = this.runState.error;
+          const reviewMode = Array.isArray(item.changedPaths) && item.changedPaths.length > 0;
+          if (reviewMode) {
+            await this.runSourceUpdateReview(item, reviewedScan);
+          } else {
+            await this.runGeneration(item.force, item.sourceRoot, reviewedScan);
+            item.status =
+              this.runState.status === 'done'
+                ? 'done'
+                : this.runState.status === 'cancelled'
+                  ? 'cancelled'
+                  : 'error';
+            item.percent = this.runState.percent;
+            item.stageLabel = this.runState.stageLabel;
+            item.message = this.runState.message;
+            item.error = this.runState.error;
+          }
         } catch (error) {
           item.status = 'error';
           item.stageLabel = 'Erro';
           item.message = safeErrorMessage(error);
           item.error = item.message;
+          this.reviewQueuedByKb.delete(item.kbPath.toLowerCase());
           this.notice('error', item.message);
         } finally {
           this.reviewedScans.delete(item.id);
+          this.reviewedScanRevisions.delete(item.id);
           item.finishedAt = isoDateTime();
           this.activeQueueItemId = null;
           this.postQueue();
+          this.postSourceChangesState();
         }
       }
     } finally {
@@ -707,6 +837,268 @@ export class OpenLlmPanel {
         void this.processGenerationQueue();
       }
     }
+  }
+
+  private async runSourceUpdateReview(item: GenerationQueueItem, reviewedScan: ScanResult): Promise<void> {
+    const changedPaths = item.changedPaths ? [...item.changedPaths] : [];
+    const before = await this.readWikiSnapshot(item.kbPath);
+    const beforeHash = await hashManagedWikiArtifacts(item.kbPath);
+    const stagedKbPath = await this.prepareReviewWorkspace(item.kbPath);
+    const revisionAtStart = this.reviewedScanRevisions.get(item.id);
+    if (revisionAtStart === undefined || revisionAtStart !== this.sourceChangeRevision || !(await reviewedSourcesUnchanged(reviewedScan.files))) {
+      await fs.rm(stagedKbPath, { recursive: true, force: true });
+      throw new Error('As fontes mudaram após a prévia. Revise as fontes novamente.');
+    }
+    await this.runGeneration(item.force, item.sourceRoot, reviewedScan, {
+      kbPathOverride: stagedKbPath,
+      skipStateRefresh: true,
+      suppressSuccessNotice: true,
+    });
+    const runStatus = this.runState.status;
+    if (runStatus !== 'done' || !this.runState.result || this.runState.result.cancelled) {
+      item.status = runStatus === 'cancelled' ? 'cancelled' : 'error';
+      item.percent = this.runState.percent;
+      item.stageLabel = this.runState.stageLabel;
+      item.message = runStatus === 'cancelled'
+        ? 'Proposta cancelada. As mudanças de fonte continuam pendentes.'
+        : this.runState.message || 'Falha ao preparar a proposta.';
+      item.error = runStatus === 'cancelled' ? null : item.message;
+      this.reviewQueuedByKb.delete(item.kbPath.toLowerCase());
+      await fs.rm(stagedKbPath, { recursive: true, force: true }).catch(() => undefined);
+      this.postSourceChangesState(item.sourceRoot);
+      return;
+    }
+    if (this.sourceChangeRevision !== revisionAtStart) {
+      item.status = 'error';
+      item.stageLabel = 'Conflito';
+      item.message = 'As fontes mudaram durante a análise. Gere uma nova proposta para evitar aplicar conteúdo desatualizado.';
+      item.error = item.message;
+      this.reviewQueuedByKb.delete(item.kbPath.toLowerCase());
+      await fs.rm(stagedKbPath, { recursive: true, force: true }).catch(() => undefined);
+      this.notice('warn', item.message);
+      this.postSourceChangesState(item.sourceRoot);
+      return;
+    }
+
+    const diff = createWikiUpdateDiff(before, await this.readWikiSnapshot(stagedKbPath), changedPaths);
+    const proposalId = randomBytes(8).toString('hex');
+    const updateDiff: WikiUpdateDiff = { ...diff, proposalId, requiresDecision: true };
+    const record: StoredProposal = {
+      version: 1,
+      id: proposalId,
+      queueItemId: item.id,
+      sourceRoot: item.sourceRoot,
+      changedPaths,
+      beforeSnapshotHash: beforeHash,
+      reviewedSources: fingerprintSources(reviewedScan.files),
+    };
+    try {
+      await saveProposalRecord(stagedKbPath, record);
+    } catch (error) {
+      throw new Error(`Não foi possível salvar a proposta para recuperação. Os arquivos foram mantidos em ${stagedKbPath}. ${safeErrorMessage(error)}`);
+    }
+    this.pendingWikiProposals.set(proposalId, {
+      id: proposalId,
+      queueItemId: item.id,
+      kbPath: item.kbPath,
+      sourceRoot: item.sourceRoot,
+      changedPaths,
+      stagedKbPath,
+      beforeSnapshotHash: beforeHash,
+      sourceRevision: revisionAtStart,
+      reviewedSources: record.reviewedSources,
+      diff: updateDiff,
+    });
+    item.status = 'done';
+    item.percent = 100;
+    item.stageLabel = 'Prévia pronta';
+    item.message = 'Nenhum arquivo da wiki foi alterado ainda. Revise e escolha aplicar, editar ou rejeitar.';
+    item.error = null;
+    this.post({
+      type: 'wikiUpdateDiff',
+      diff: updateDiff,
+    });
+    this.show('wiki');
+    this.notice('info', 'Prévia pronta. Revise o diff e decida antes de gravar.');
+    this.postSourceChangesState(item.sourceRoot);
+
+    const choice = await vscode.window.showInformationMessage(
+      'Prévia de atualização pronta. A wiki atual não foi alterada. O que deseja fazer agora?',
+      'Aplicar mudanças',
+      'Editar antes de aplicar',
+      'Rejeitar'
+    );
+    if (choice === 'Aplicar mudanças') {
+      await this.applyWikiUpdateProposal(proposalId);
+    } else if (choice === 'Editar antes de aplicar') {
+      await this.editWikiUpdateProposal(proposalId);
+    } else if (choice === 'Rejeitar') {
+      await this.rejectWikiUpdateProposal(proposalId);
+    } else {
+      this.notice('info', 'Proposta mantida pendente para decisão posterior.');
+    }
+  }
+
+  private async prepareReviewWorkspace(kbPath: string): Promise<string> {
+    const entries = await fs.readdir(kbPath);
+    const stagedKbPath = await fs.mkdtemp(path.join(kbPath, '.openllm-review-'));
+    try {
+      for (const entry of entries) {
+        if (entry.startsWith('.openllm-review-') || entry.startsWith('.openllm-apply-') || entry.startsWith('.openllm-recovered-')) continue;
+        await fs.cp(path.join(kbPath, entry), path.join(stagedKbPath, entry), { recursive: true });
+      }
+    } catch (error) {
+      try {
+        await fs.rm(stagedKbPath, { recursive: true, force: true });
+      } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], `Falha ao preparar a proposta e limpar ${stagedKbPath}.`);
+      }
+      throw error;
+    }
+    return stagedKbPath;
+  }
+
+  private async applyWikiUpdateProposal(proposalId: string): Promise<void> {
+    if (this.applyingWikiProposals.has(proposalId)) {
+      this.notice('warn', 'A aplicação desta proposta já está em andamento.');
+      return;
+    }
+    this.applyingWikiProposals.add(proposalId);
+    try {
+      await this.applyWikiUpdateProposalLocked(proposalId);
+    } finally {
+      this.applyingWikiProposals.delete(proposalId);
+    }
+  }
+
+  private async applyWikiUpdateProposalLocked(proposalId: string): Promise<void> {
+    const proposal = this.pendingWikiProposals.get(proposalId);
+    if (!proposal) {
+      this.notice('warn', 'A proposta já não está disponível. Gere uma nova revisão.');
+      return;
+    }
+    if (!this.kbPath || !sameWikiPath(this.kbPath, proposal.kbPath)) {
+      this.notice('warn', 'Abra a wiki da proposta antes de aplicá-la.');
+      return;
+    }
+    const queueItem = this.generationQueue.find((item) => item.id === proposal.queueItemId);
+    const proposalUnchanged = async (): Promise<boolean> => {
+      const sourcesUnchanged = await fingerprintsUnchanged(proposal.sourceRoot, proposal.reviewedSources);
+      if (!sourcesUnchanged) return false;
+      const settings = await getPublicSettings(this.context.secrets);
+      const scan = await scanFolder(proposal.sourceRoot, {
+        maxFiles: settings.maxFiles,
+        maxFileBytes: settings.maxFileBytes,
+        maxTotalChars: settings.maxTotalChars,
+        excludeGlobs: settings.excludeGlobs,
+        wikiFolderName: path.basename(proposal.kbPath),
+        excludeAbsPath: proposal.kbPath,
+      });
+      if (!matchesReviewedInventory(scan, proposal.reviewedSources)) return false;
+      const currentHash = await hashManagedWikiArtifacts(proposal.kbPath);
+      return Boolean(this.kbPath && sameWikiPath(this.kbPath, proposal.kbPath)) &&
+        currentHash === proposal.beforeSnapshotHash && this.sourceChangeRevision === proposal.sourceRevision;
+    };
+    if (!(await proposalUnchanged())) {
+      const message = 'A wiki ou as fontes mudaram enquanto a proposta era revisada. Para segurança, a aplicação foi bloqueada.';
+      if (queueItem) {
+        queueItem.status = 'error';
+        queueItem.stageLabel = 'Conflito';
+        queueItem.message = message;
+        queueItem.error = message;
+        queueItem.finishedAt = isoDateTime();
+      }
+      this.notice('warn', `${message} Gere uma nova proposta.`);
+      this.postQueue();
+      this.postSourceChangesState(proposal.sourceRoot);
+      return;
+    }
+
+    await fs.mkdir(proposal.kbPath, { recursive: true });
+    const cleanupWarning = await applyManagedWikiArtifacts(proposal.stagedKbPath, proposal.kbPath, {
+      beforeSwap: async () => {
+        if (!(await proposalUnchanged())) {
+          throw new Error('A wiki ou as fontes mudaram durante a preparação. A aplicação foi bloqueada; gere uma nova proposta.');
+        }
+      },
+      afterCommit: async () => {
+        await retireProposalRecord(proposal.stagedKbPath);
+        await fs.rm(proposal.stagedKbPath, { recursive: true, force: true });
+      },
+    });
+    if (cleanupWarning) this.notice('warn', cleanupWarning);
+    this.pendingWikiProposals.delete(proposalId);
+    this.reviewQueuedByKb.delete(proposal.kbPath.toLowerCase());
+    await this.reconcileAppliedSourceChanges(proposal);
+
+    await this.setKbPath(proposal.kbPath);
+    await this.refreshWikiState({ persistGraph: true, resendPage: true, sendRun: true, resetRunFromDisk: true });
+    await this.updateHasWiki();
+    await this.registerInLibrary(proposal.kbPath);
+
+    if (queueItem) {
+      queueItem.status = 'done';
+      queueItem.stageLabel = 'Aplicado';
+      queueItem.message = 'Proposta aplicada com wiki, estado e cache sincronizados.';
+      queueItem.error = null;
+      queueItem.finishedAt = isoDateTime();
+    }
+    this.notice('success', this.pendingSourceChanges.size
+      ? 'Proposta aplicada. Outras mudanças de fontes continuam pendentes de revisão.'
+      : 'Proposta aplicada. A wiki agora reflete as mudanças aprovadas.');
+    this.postQueue();
+    this.postSourceChangesState(proposal.sourceRoot);
+  }
+
+  private async editWikiUpdateProposal(proposalId: string): Promise<void> {
+    if (this.applyingWikiProposals.has(proposalId)) {
+      this.notice('warn', 'Aguarde a aplicação desta proposta terminar.');
+      return;
+    }
+    const proposal = this.pendingWikiProposals.get(proposalId);
+    if (!proposal) {
+      this.notice('warn', 'A proposta já não está disponível para edição.');
+      return;
+    }
+    const queueItem = this.generationQueue.find((item) => item.id === proposal.queueItemId);
+    try {
+      await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(proposal.stagedKbPath));
+    } catch {
+      await vscode.env.openExternal(vscode.Uri.file(proposal.stagedKbPath));
+    }
+    if (queueItem) {
+      queueItem.stageLabel = 'Em edição';
+      queueItem.message = 'Proposta aberta em pasta temporária. Aplique ou rejeite quando terminar.';
+      queueItem.finishedAt = isoDateTime();
+    }
+    this.notice('info', 'Proposta aberta para edição manual antes da aplicação.');
+    this.postQueue();
+    this.postSourceChangesState(proposal.sourceRoot);
+  }
+
+  private async rejectWikiUpdateProposal(proposalId: string): Promise<void> {
+    if (this.applyingWikiProposals.has(proposalId)) {
+      this.notice('warn', 'Aguarde a aplicação desta proposta terminar.');
+      return;
+    }
+    const proposal = this.pendingWikiProposals.get(proposalId);
+    if (!proposal) {
+      return;
+    }
+    await fs.rm(proposal.stagedKbPath, { recursive: true, force: true });
+    this.pendingWikiProposals.delete(proposalId);
+    this.reviewQueuedByKb.delete(proposal.kbPath.toLowerCase());
+    const queueItem = this.generationQueue.find((item) => item.id === proposal.queueItemId);
+    if (queueItem) {
+      queueItem.status = 'cancelled';
+      queueItem.stageLabel = 'Rejeitada';
+      queueItem.message = 'Proposta rejeitada. Nenhum arquivo da wiki foi alterado.';
+      queueItem.error = null;
+      queueItem.finishedAt = isoDateTime();
+    }
+    this.notice('info', 'Proposta rejeitada. As mudanças nas fontes continuam pendentes para nova revisão.');
+    this.postQueue();
+    this.postSourceChangesState(proposal.sourceRoot);
   }
 
   private async handleChooseOutputRoot(): Promise<void> {
@@ -825,6 +1217,285 @@ export class OpenLlmPanel {
     } catch {
       // Sem suporte a watcher (testes): segue sem observação em tempo real.
     }
+  }
+
+  private disposeSourceWatcher(): void {
+    this.sourceWatcherGeneration += 1;
+    for (const disposable of this.sourceWatcherDisposables) {
+      try { disposable.dispose(); } catch { /* ignore */ }
+    }
+    this.sourceWatcherDisposables = [];
+  }
+
+  private recoveryWarning(message: string): void {
+    if (this.panel) this.notice('warn', message);
+    else this.pendingNotices.push({ type: 'notice', kind: 'warn', message });
+  }
+
+  private async reconcileAppliedSourceChanges(proposal: PendingWikiProposal): Promise<void> {
+    const revision = this.sourceChangeRevision;
+    if (revision !== proposal.sourceRevision) return;
+    const pending = this.pendingSourceChanges;
+    try {
+      const manifest = await readManifest(proposal.kbPath);
+      if (!manifest || !sameWikiPath(manifest.sourceRoot, proposal.sourceRoot)) {
+        throw new Error('O manifesto atualizado não está disponível.');
+      }
+      const settings = await getPublicSettings(this.context.secrets);
+      const scan = await scanFolder(proposal.sourceRoot, {
+        maxFiles: settings.maxFiles,
+        maxFileBytes: settings.maxFileBytes,
+        maxTotalChars: settings.maxTotalChars,
+        excludeGlobs: settings.excludeGlobs,
+        wikiFolderName: path.basename(proposal.kbPath),
+        excludeAbsPath: proposal.kbPath,
+      });
+      const changed = new Set(changedManifestSources(scan, manifest.files, Array.isArray(manifest.skipped) ? manifest.skipped : []));
+      const scanned = new Set(scan.files.map((file) => normalizeSourcePath(file.path)));
+      const skipped = scan.skipped.map((file) => normalizeSourcePath(file.path));
+      const cleared: string[] = [];
+      for (const entry of pending) {
+        const key = normalizeSourcePath(entry);
+        if (changed.has(key)) continue;
+        if (scanned.has(key)) {
+          cleared.push(entry);
+          continue;
+        }
+        if (skipped.some((filePath) => key === filePath || key.startsWith(`${filePath}/`))) continue;
+        const absolute = resolveInside(proposal.sourceRoot, entry, path);
+        if (!absolute || !isSafeRelPath(entry)) continue;
+        try {
+          await fs.lstat(absolute);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+          cleared.push(entry);
+        }
+      }
+      if (this.sourceChangeRevision !== revision || this.pendingSourceChanges !== pending ||
+          !this.kbPath || !sameWikiPath(this.kbPath, proposal.kbPath)) return;
+      for (const entry of cleared) pending.delete(entry);
+      for (const entry of changed) pending.add(entry);
+    } catch (error) {
+      this.notice('warn', `A proposta foi aplicada, mas não foi possível conferir as mudanças pendentes: ${safeErrorMessage(error)}`);
+    }
+  }
+
+  private async recoverSourceReviewState(kbPath: string): Promise<void> {
+    const manifest = await readManifest(kbPath);
+    const sourceRoot = manifest?.sourceRoot;
+    if (!manifest || typeof sourceRoot !== 'string' || !path.isAbsolute(sourceRoot)) return;
+    try {
+      const recovered = await loadProposalRecords(kbPath, sourceRoot);
+      if (this.kbPath !== kbPath) return;
+      for (const stage of recovered.invalidStages) {
+        this.recoveryWarning(`Não foi possível recuperar a proposta em ${stage}. Os arquivos foram preservados para revisão manual.`);
+      }
+      for (const stage of recovered.completedStages) {
+        this.recoveryWarning(`A cópia de uma proposta já aplicada foi preservada em ${stage}.`);
+      }
+      for (const { stage, record } of recovered.proposals) {
+        const existing = this.pendingWikiProposals.get(record.id);
+        if (existing) {
+          if (!sameWikiPath(existing.stagedKbPath, stage)) {
+            this.recoveryWarning(`Há propostas com o mesmo identificador. Os arquivos foram preservados em ${stage}.`);
+          } else {
+            existing.sourceRevision = this.sourceChangeRevision;
+          }
+          continue;
+        }
+        const diff = createWikiUpdateDiff(
+          await this.readWikiSnapshot(kbPath), await this.readWikiSnapshot(stage), record.changedPaths
+        );
+        if (this.kbPath !== kbPath) return;
+        this.pendingWikiProposals.set(record.id, {
+          id: record.id,
+          queueItemId: record.queueItemId,
+          kbPath,
+          sourceRoot,
+          changedPaths: record.changedPaths,
+          stagedKbPath: stage,
+          beforeSnapshotHash: record.beforeSnapshotHash,
+          sourceRevision: this.sourceChangeRevision,
+          reviewedSources: record.reviewedSources,
+          diff: { ...diff, proposalId: record.id, requiresDecision: true },
+        });
+        for (const changed of record.changedPaths) this.pendingSourceChanges.add(normalizeSourcePath(changed));
+      }
+    } catch (error) {
+      this.recoveryWarning(`Não foi possível verificar as propostas de ${kbPath}: ${safeErrorMessage(error)}`);
+    }
+
+    try {
+      const settings = await getPublicSettings(this.context.secrets);
+      if (!(await fs.stat(sourceRoot)).isDirectory()) throw new Error('A origem não é uma pasta.');
+      const scan = await scanFolder(sourceRoot, {
+        maxFiles: settings.maxFiles,
+        maxFileBytes: settings.maxFileBytes,
+        maxTotalChars: settings.maxTotalChars,
+        excludeGlobs: settings.excludeGlobs,
+        wikiFolderName: path.basename(kbPath),
+        excludeAbsPath: kbPath,
+      });
+      if (this.kbPath !== kbPath) return;
+      for (const changed of changedManifestSources(scan, manifest.files, Array.isArray(manifest.skipped) ? manifest.skipped : [])) {
+        this.pendingSourceChanges.add(changed);
+      }
+      this.postSourceChangesState(sourceRoot);
+    } catch (error) {
+      this.recoveryWarning(`Não foi possível verificar alterações na pasta de origem ${sourceRoot}: ${safeErrorMessage(error)}`);
+    }
+  }
+
+  private async setupSourceWatcher(): Promise<void> {
+    this.disposeSourceWatcher();
+    const generation = this.sourceWatcherGeneration;
+    if (this.sourceChangeTimer) clearTimeout(this.sourceChangeTimer);
+    this.sourceChangeTimer = undefined;
+    const kbPath = this.kbPath;
+    if (!kbPath) return;
+    const manifest = await readManifest(kbPath);
+    const sourceRoot = manifest?.sourceRoot;
+    if (generation !== this.sourceWatcherGeneration || this.kbPath !== kbPath) return;
+    if (!sourceRoot || !path.isAbsolute(sourceRoot)) return;
+    try { if (!(await fs.stat(sourceRoot)).isDirectory()) return; } catch { return; }
+    if (generation !== this.sourceWatcherGeneration || this.kbPath !== kbPath) return;
+    const schedule = (uri: vscode.Uri): void => {
+      const relative = path.relative(sourceRoot, uri.fsPath).replace(/\\/g, '/');
+      const kbRelative = path.relative(sourceRoot, kbPath).replace(/\\/g, '/');
+      if (!relative || relative.startsWith('../') || relative === '.' || (kbRelative && !kbRelative.startsWith('../') && (relative === kbRelative || relative.startsWith(`${kbRelative}/`)))) return;
+      if (relative.split('/').some((part) => ['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.cache'].includes(part.toLowerCase()))) return;
+      const normalized = normalizeSourcePath(relative);
+      const before = this.pendingSourceChanges.size;
+      this.pendingSourceChanges.add(normalized);
+      this.sourceChangeRevision += 1;
+      if (this.pendingSourceChanges.size !== before) {
+        this.postSourceChangesState(sourceRoot);
+      }
+      if (!this.panel) return;
+      if (this.sourceChangeTimer) clearTimeout(this.sourceChangeTimer);
+      this.sourceChangeTimer = setTimeout(() => {
+        this.sourceChangeTimer = undefined;
+        void this.promptSourceUpdate(sourceRoot, kbPath);
+      }, 900);
+    };
+    try {
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(sourceRoot), '**/*'));
+      this.sourceWatcherDisposables.push(watcher);
+      this.sourceWatcherDisposables.push(watcher.onDidChange(schedule));
+      this.sourceWatcherDisposables.push(watcher.onDidCreate(schedule));
+      this.sourceWatcherDisposables.push(watcher.onDidDelete(schedule));
+    } catch {
+      // Watchers may be unavailable in tests or remote filesystems.
+    }
+  }
+
+  private async promptSourceUpdate(sourceRoot: string, kbPath: string): Promise<void> {
+    if (this.sourcePromptInFlight) return;
+    this.sourcePromptInFlight = true;
+    try {
+      const reviewKey = kbPath.toLowerCase();
+      if (this.reviewQueuedByKb.has(reviewKey) || this.hasPendingProposalForKb(kbPath)) {
+        this.postSourceChangesState(sourceRoot);
+        return;
+      }
+      if (this.runState.status === 'running') {
+        if (this.sourceChangeTimer) clearTimeout(this.sourceChangeTimer);
+        this.sourceChangeTimer = setTimeout(() => {
+          this.sourceChangeTimer = undefined;
+          void this.promptSourceUpdate(sourceRoot, kbPath);
+        }, 1500);
+        return;
+      }
+      const changedPaths = [...this.pendingSourceChanges].sort();
+      if (!changedPaths.length) return;
+      const fileList = changedPaths.slice(0, 5).join(', ');
+      const more = changedPaths.length > 5 ? ` e mais ${changedPaths.length - 5}` : '';
+      const choice = await vscode.window.showInformationMessage(
+        `⚡ Fontes alteradas (${fileList}${more}). Quer revisar e preparar uma proposta antes de aplicar? Nenhuma IA será chamada sem sua confirmação.`,
+        'Revisar alterações',
+        'Depois'
+      );
+      if (this.kbPath !== kbPath) return;
+      if (choice !== 'Revisar alterações') {
+        this.postSourceChangesState(sourceRoot);
+        return;
+      }
+      const queued = await this.enqueueGenerationJobs([{ sourceRoot, kbPath, changedPaths }]);
+      if (queued <= 0) {
+        this.postSourceChangesState(sourceRoot);
+      }
+    } finally {
+      this.sourcePromptInFlight = false;
+    }
+  }
+
+  private hasPendingProposalForKb(kbPath: string): boolean {
+    const key = path.resolve(kbPath).toLowerCase();
+    for (const proposal of this.pendingWikiProposals.values()) {
+      if (path.resolve(proposal.kbPath).toLowerCase() === key) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async postPendingWikiProposal(kbPath: string): Promise<boolean> {
+    const key = path.resolve(kbPath).toLowerCase();
+    const proposal = [...this.pendingWikiProposals.values()].find(
+      (item) => path.resolve(item.kbPath).toLowerCase() === key
+    );
+    if (!proposal) return false;
+    const diff = createWikiUpdateDiff(
+      await this.readWikiSnapshot(kbPath), await this.readWikiSnapshot(proposal.stagedKbPath), proposal.changedPaths
+    );
+    if (this.kbPath !== kbPath || !this.pendingWikiProposals.has(proposal.id)) return false;
+    proposal.diff = { ...diff, proposalId: proposal.id, requiresDecision: true };
+    this.post({ type: 'wikiUpdateDiff', diff: proposal.diff });
+    return true;
+  }
+
+  private async reviewSourceChanges(): Promise<void> {
+    const kbPath = this.kbPath;
+    if (!kbPath) return;
+    if (await this.postPendingWikiProposal(kbPath)) return;
+    const manifest = await readManifest(kbPath);
+    const sourceRoot = manifest?.sourceRoot;
+    if (!sourceRoot) {
+      this.notice('warn', 'Não foi possível localizar a pasta de origem da wiki atual.');
+      return;
+    }
+    await this.promptSourceUpdate(sourceRoot, kbPath);
+  }
+
+  private postSourceChangesState(sourceRoot?: string): void {
+    this.post({
+      type: 'sourceChangesPending',
+      state: {
+        changedPaths: [...this.pendingSourceChanges].sort(),
+        sourceRoot,
+        reviewQueued: this.kbPath ? this.reviewQueuedByKb.has(this.kbPath.toLowerCase()) : false,
+        reviewPending: this.kbPath ? this.hasPendingProposalForKb(this.kbPath) : false,
+      },
+    });
+  }
+
+  private async readWikiSnapshot(kbPath: string): Promise<Map<string, string>> {
+    const root = path.join(kbPath, 'wiki');
+    const snapshot = new Map<string, string>();
+    const visit = async (directory: string): Promise<void> => {
+      let entries: import('node:fs').Dirent[];
+      try { entries = await fs.readdir(directory, { withFileTypes: true }); } catch { return; }
+      for (const entry of entries) {
+        const absolute = path.join(directory, entry.name);
+        if (entry.isDirectory()) await visit(absolute);
+        else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+          try { snapshot.set(path.relative(kbPath, absolute).replace(/\\/g, '/'), await fs.readFile(absolute, 'utf8')); } catch { /* file changed during snapshot */ }
+        }
+      }
+    };
+    await visit(root);
+    return snapshot;
   }
 
   private async handleExternalChange(): Promise<void> {
@@ -1002,7 +1673,12 @@ export class OpenLlmPanel {
     };
     this.post({ type: 'init', payload });
     this.webviewReady = true;
+    for (const notice of this.pendingNotices.splice(0)) {
+      this.post(notice);
+    }
+    this.postSourceChangesState();
     this.postQueue();
+    if (kbPath) await this.postPendingWikiProposal(kbPath);
     if (this.kbPath !== kbPath) {
       await this.refreshWikiState({ resetRunFromDisk: false, sendRun: true, resendPage: true, persistGraph: false });
     }
@@ -1136,6 +1812,10 @@ export class OpenLlmPanel {
       this.notice('warn', 'Nenhuma wiki aberta. Use "Gerar Wiki da Pasta" para escolher uma pasta.');
       return;
     }
+    if (this.hasPendingProposalForKb(kbPath)) {
+      this.notice('warn', 'Existe uma proposta pendente. Aplique, edite ou rejeite antes de iniciar outra execução.');
+      return;
+    }
     const state = await readState(kbPath);
     await this.enqueueGenerationJobs([
       {
@@ -1205,11 +1885,16 @@ export class OpenLlmPanel {
           const queued = this.generationQueue.find((item) => item.id === id && item.status === 'queued');
           if (queued) {
             this.reviewedScans.delete(queued.id);
+            this.reviewedScanRevisions.delete(queued.id);
+            if (queued.changedPaths?.length) {
+              this.reviewQueuedByKb.delete(queued.kbPath.toLowerCase());
+            }
             queued.status = 'cancelled';
             queued.stageLabel = 'Cancelada';
             queued.message = 'Geração removida da fila.';
             queued.finishedAt = isoDateTime();
             this.postQueue();
+            this.postSourceChangesState();
           }
           break;
         }
@@ -1227,6 +1912,24 @@ export class OpenLlmPanel {
           break;
         case 'cancelSemanticReview':
           this.semanticReviewAbort?.abort();
+          break;
+        case 'reviewSourceChanges':
+          await this.reviewSourceChanges();
+          break;
+        case 'applyWikiUpdate':
+          if (typeof message.proposalId === 'string') {
+            await this.applyWikiUpdateProposal(message.proposalId);
+          }
+          break;
+        case 'editWikiUpdate':
+          if (typeof message.proposalId === 'string') {
+            await this.editWikiUpdateProposal(message.proposalId);
+          }
+          break;
+        case 'rejectWikiUpdate':
+          if (typeof message.proposalId === 'string') {
+            await this.rejectWikiUpdateProposal(message.proposalId);
+          }
           break;
         case 'openExternal':
           await this.handleOpenExternal(message.url);
@@ -1647,15 +2350,20 @@ export class OpenLlmPanel {
    * Inicia uma ingestão da wiki atual. Ordem final: atualiza KB/páginas/grafo
    * → envia `wikiUpdated` → envia `run` com status `done` + `result`.
    */
-  private async runGeneration(force = false, sourceRootOverride?: string, reviewedScan?: ScanResult): Promise<void> {
+  private async runGeneration(
+    force = false,
+    sourceRootOverride?: string,
+    reviewedScan?: ScanResult,
+    options: { kbPathOverride?: string; skipStateRefresh?: boolean; suppressSuccessNotice?: boolean } = {}
+  ): Promise<RunResult | null> {
     if (this.isRunning()) {
       this.notice('warn', 'Já existe uma geração em andamento.');
-      return;
+      return null;
     }
-    const kbPath = this.kbPath;
+    const kbPath = options.kbPathOverride ? path.resolve(options.kbPathOverride) : this.kbPath;
     if (!kbPath) {
       this.notice('warn', 'Nenhuma wiki aberta. Use "Gerar Wiki da Pasta" para escolher uma pasta.');
-      return;
+      return null;
     }
     const controller = new AbortController();
     this.abortRun = controller;
@@ -1765,26 +2473,36 @@ export class OpenLlmPanel {
         cached: finalResult.batchesCached,
         analyzed: finalResult.batchesAnalyzed,
       };
-      try {
-        await this.refreshWikiState({ resetRunFromDisk: false, sendRun: false, resendPage: true, persistGraph: false });
-        await this.updateHasWiki();
-        await this.registerInLibrary(kbPath);
-      } catch {
-        // falha ao reler não invalida a ingestão concluída
+      if (!options.skipStateRefresh) {
+        try {
+          await this.refreshWikiState({ resetRunFromDisk: false, sendRun: false, resendPage: true, persistGraph: false });
+          await this.updateHasWiki();
+          await this.registerInLibrary(kbPath);
+        } catch {
+          // falha ao reler não invalida a ingestão concluída
+        }
       }
       // 2) Envia o run final com resultado.
       this.postRun();
       if (finalResult.ok) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !options.suppressSuccessNotice) {
           const text = finalResult.reused
             ? `OpenLLM Wiki: nada mudou, ${finalResult.pagesTotal} página(s) reaproveitada(s) do cache.`
             : `OpenLLM Wiki pronto: ${finalResult.pagesTotal} página(s) e ${finalResult.links} conexão(ões) em ${(finalResult.durationMs / 1000).toFixed(1)}s.`;
-          void vscode.window.showInformationMessage(text);
+          this.notice('success', text);
         }
       } else if (finalResult.cancelled) {
         this.notice('info', 'Execução cancelada. As páginas existentes foram preservadas.');
       }
-      return;
+      if (!options.skipStateRefresh) {
+        try {
+          await this.setupSourceWatcher();
+        } catch {
+          // best effort
+        }
+        this.postSourceChangesState();
+      }
+      return finalResult;
     }
 
     // Falha antes/durante a ingestão.
@@ -1793,15 +2511,12 @@ export class OpenLlmPanel {
       this.postRun();
       const message = failedMessage ?? 'Falha ao gerar a wiki.';
       if (failedLlm) {
-        void vscode.window.showErrorMessage(message, 'Configurar Modelo de IA').then((choice) => {
-          if (choice === 'Configurar Modelo de IA') {
-            void vscode.commands.executeCommand('openllm.configure');
-          }
-        });
+        this.notice('error', message, { id: 'openSettings', label: 'Configurar Modelo de IA' });
       } else {
-        void vscode.window.showErrorMessage(message);
+        this.notice('error', message);
       }
     }
+    return null;
   }
 
   private async handleRefresh(): Promise<void> {

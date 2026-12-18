@@ -12,6 +12,7 @@ import { OpenLlmPanel, KB_STATE_KEY } from './panel';
 import { OpenLlmTreeProvider } from './tree';
 import { getPublicSettings } from './config';
 import { isWikiFolder, readState } from './pipeline/state';
+import { recoverInterruptedWikiApply } from './pipeline/wikiApply';
 import { sanitizeFolderName } from './util/paths';
 
 async function isDirectory(target: string): Promise<boolean> {
@@ -21,6 +22,20 @@ async function isDirectory(target: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function isRecoverableWikiFolder(target: string): Promise<boolean> {
+  if (await isWikiFolder(target)) return true;
+  if (!(await isDirectory(target))) return false;
+  try {
+    for (const notice of await recoverInterruptedWikiApply(target)) {
+      void vscode.window.showWarningMessage(notice);
+    }
+  } catch (error) {
+    void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+  return isWikiFolder(target);
 }
 
 async function currentWikiFolderName(context: vscode.ExtensionContext): Promise<string> {
@@ -71,7 +86,7 @@ async function findWikiInFolder(folderAbs: string, wikiFolderName: string): Prom
       continue;
     }
     seen.add(resolved);
-    if (await isWikiFolder(resolved)) {
+    if (await isRecoverableWikiFolder(resolved)) {
       return resolved;
     }
   }
@@ -95,7 +110,7 @@ async function locateWiki(context: vscode.ExtensionContext, wikiFolderName: stri
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (entry.isDirectory()) {
         const candidate = path.join(outputRoot, entry.name, wikiFolderName);
-        if (await isWikiFolder(candidate)) {
+        if (await isRecoverableWikiFolder(candidate)) {
           return candidate;
         }
       }
@@ -142,11 +157,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   /* ------------------------------ Gerar Wiki ------------------------------ */
   context.subscriptions.push(
     vscode.commands.registerCommand('openllm.generateWiki', async (uri?: unknown) => {
+      panel.show('result');
       try {
         let sourceDirs: string[] = [];
         if (uri instanceof vscode.Uri) {
           if (!(await isDirectory(uri.fsPath))) {
-            void vscode.window.showErrorMessage('Escolha uma pasta para gerar a wiki.');
+            panel.showNotice('error', 'Escolha uma pasta para gerar a wiki.');
             return;
           }
           sourceDirs = [uri.fsPath];
@@ -160,11 +176,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             title: 'Escolha uma ou mais pastas para transformar em wiki',
           });
           if (!picked || picked.length === 0) {
+            panel.showNotice('info', 'Seleção cancelada. Nenhuma geração foi iniciada.');
             return;
           }
           sourceDirs = picked.map((folder) => folder.fsPath);
         }
         if (sourceDirs.length === 0) {
+          panel.showNotice('info', 'Nenhuma pasta foi selecionada. A geração não foi iniciada.');
           return;
         }
         const settings = await getPublicSettings(context.secrets).catch(() => null);
@@ -192,7 +210,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           error instanceof Error && error.message
             ? error.message
             : 'Não foi possível iniciar a geração da wiki. Confira a pasta escolhida e tente novamente.';
-        void vscode.window.showErrorMessage(message);
+        panel.showNotice('error', message);
       }
     })
   );
@@ -219,7 +237,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const folderName = await currentWikiFolderName(context);
         const found = await findWikiInFolder(picked[0].fsPath, folderName);
         if (!found) {
-          void vscode.window.showErrorMessage(
+          panel.showNotice(
+            'error',
             'Nenhuma wiki encontrada nessa pasta. Escolha a pasta que contém a pasta da wiki (por exemplo, openllm-wiki) ou a própria pasta da wiki.'
           );
           return;
@@ -227,7 +246,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await panel.setKbPath(found);
         panel.show('wiki');
       } catch (error) {
-        void vscode.window.showErrorMessage(
+        panel.showNotice(
+          'error',
           error instanceof Error && error.message ? error.message : 'Não foi possível abrir o painel da wiki.'
         );
       }
@@ -252,7 +272,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isWikiFolder(kb))) {
-          void vscode.window.showWarningMessage('Nenhuma wiki encontrada. Gere a wiki de uma pasta antes de fazer perguntas.');
+          panel.showNotice('warn', 'Nenhuma wiki encontrada. Gere a wiki de uma pasta antes de fazer perguntas.');
           return;
         }
         if (panel.isPanelOpen()) {
@@ -275,7 +295,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
         panel.askQuestion(question.trim());
       } catch (error) {
-        void vscode.window.showErrorMessage(
+        panel.showNotice(
+          'error',
           error instanceof Error && error.message ? error.message : 'Não foi possível iniciar a consulta à wiki.'
         );
       }
@@ -288,16 +309,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isWikiFolder(kb))) {
-          void vscode.window.showWarningMessage('Nenhuma wiki pronta. Gere a wiki antes de rodar a verificação de saúde.');
+          panel.showNotice('warn', 'Nenhuma wiki pronta. Gere a wiki antes de rodar a verificação de saúde.');
           return;
         }
         if (panel.isRunning()) {
-          void vscode.window.showWarningMessage('Aguarde a geração da wiki terminar para rodar a verificação de saúde.');
+          panel.showNotice('warn', 'Aguarde a geração da wiki terminar para rodar a verificação de saúde.');
           return;
         }
         await panel.runLintCommand();
       } catch (error) {
-        void vscode.window.showErrorMessage(
+        panel.showNotice(
+          'error',
           error instanceof Error && error.message ? error.message : 'Não foi possível verificar a saúde da wiki.'
         );
       }
@@ -318,7 +340,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await ensureWikiOpen(context, panel);
         await panel.refreshAll();
       } catch (error) {
-        void vscode.window.showErrorMessage(
+        panel.showNotice(
+          'error',
           error instanceof Error && error.message ? error.message : 'Não foi possível atualizar a wiki.'
         );
       }
@@ -340,7 +363,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
         panel.openPageFromTree(pagePath.trim());
       } catch (error) {
-        void vscode.window.showErrorMessage(
+        panel.showNotice(
+          'error',
           error instanceof Error && error.message ? error.message : 'Não foi possível abrir a página.'
         );
       }
@@ -353,18 +377,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isWikiFolder(kb))) {
-          void vscode.window.showWarningMessage('Nenhuma wiki encontrada. Use "Gerar Wiki de uma Pasta..." primeiro.');
+          panel.showNotice('warn', 'Nenhuma wiki encontrada. Use "Gerar Wiki de uma Pasta..." primeiro.');
           return;
         }
         if (panel.isRunning()) {
-          void vscode.window.showWarningMessage('Já existe uma geração em andamento. Aguarde ou cancele no painel antes de reanalisar.');
+          panel.showNotice('warn', 'Já existe uma geração em andamento. Aguarde ou cancele no painel antes de reanalisar.');
           panel.show('wiki');
           return;
         }
         panel.show('wiki');
         await panel.startRun(false);
       } catch (error) {
-        void vscode.window.showErrorMessage(
+        panel.showNotice(
+          'error',
           error instanceof Error && error.message ? error.message : 'Não foi possível reanalisar a pasta.'
         );
       }
@@ -377,7 +402,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       try {
         const kb = await ensureWikiOpen(context, panel);
         if (!kb || !(await isDirectory(kb))) {
-          void vscode.window.showWarningMessage('Nenhuma wiki aberta. Gere a wiki de uma pasta primeiro.');
+          panel.showNotice('warn', 'Nenhuma wiki aberta. Gere a wiki de uma pasta primeiro.');
           return;
         }
         try {
@@ -386,7 +411,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           await vscode.env.openExternal(vscode.Uri.file(kb));
         }
       } catch (error) {
-        void vscode.window.showErrorMessage(
+        panel.showNotice(
+          'error',
           error instanceof Error && error.message ? error.message : 'Não foi possível abrir a pasta da wiki.'
         );
       }

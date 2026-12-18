@@ -14,6 +14,7 @@ import type {
   InitPayload,
   KbInfo,
   LintReport,
+  NoticeAction,
   SemanticReviewUiState,
   OutputLanguage,
   PageType,
@@ -25,9 +26,11 @@ import type {
   RunResult,
   RunState,
   SaveSettingsRequest,
+  SourceChangesPending,
   WikiPageContent,
   WikiLibraryItem,
-  WikiPageMeta
+  WikiPageMeta,
+  WikiUpdateDiff
 } from '../types';
 import { getVsCodeApi, onExtensionMessage, postToExtension } from './api';
 import {
@@ -44,6 +47,7 @@ import {
 } from './graph';
 import { openllmMark, icon, type IconName } from './icons';
 import { renderMarkdown, slugifyHeading } from './markdown';
+import { resolveInitialTab } from './navigation';
 
 /* -------------------------------------------------------------------------- */
 /*                       Tipos internos da interface                          */
@@ -112,6 +116,9 @@ interface UiState {
   ask: AskUiState;
   lint: LintReport | null;
   semanticReview: SemanticReviewUiState | null;
+  updateDiff: WikiUpdateDiff | null;
+  updateDiffDismissed: boolean;
+  sourceChanges: SourceChangesPending;
   overlayResult: RunResult | null;
   models: ModelsUiState;
   testStatus: TestUiState;
@@ -513,8 +520,8 @@ export class OpenLlmApp {
 
     this.tabbarEl.innerHTML = `
       <button type="button" class="tab" role="tab" id="tab-wiki" data-tab="wiki" aria-controls="view-wiki" aria-selected="true" tabindex="0">${icon('book', 15)}<span>Wiki</span></button>
-      <button type="button" class="tab" role="tab" id="tab-graph" data-tab="graph" aria-controls="view-graph" aria-selected="false" tabindex="-1">${icon('graph', 15)}<span>Grafo</span><span class="tab-dot" id="tab-run-dot" title="Execução em andamento" hidden></span></button>
-      <button type="button" class="tab" role="tab" id="tab-result" data-tab="result" aria-controls="view-result" aria-selected="false" tabindex="-1">${icon('sparkle', 15)}<span>Resultado</span></button>
+      <button type="button" class="tab" role="tab" id="tab-graph" data-tab="graph" aria-controls="view-graph" aria-selected="false" tabindex="-1">${icon('graph', 15)}<span>Grafo</span></button>
+      <button type="button" class="tab" role="tab" id="tab-result" data-tab="result" aria-controls="view-result" aria-selected="false" tabindex="-1">${icon('sparkle', 15)}<span id="tab-result-label">Resultado</span><span class="tab-dot" id="tab-run-dot" title="Execução em andamento" hidden></span></button>
       <button type="button" class="tab" role="tab" id="tab-wikis" data-tab="wikis" aria-controls="view-wikis" aria-selected="false" tabindex="-1">${icon('folder', 15)}<span>Wikis</span></button>
       <button type="button" class="tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">${icon('settings', 15)}<span>Ajustes</span></button>
       <div class="tabbar-spacer"></div>
@@ -791,6 +798,27 @@ export class OpenLlmApp {
       case 'semantic-review-close':
         this.closeSemanticReview();
         break;
+      case 'update-diff-close':
+        this.closeUpdateDiff();
+        break;
+      case 'review-source-changes':
+        postToExtension({ type: 'reviewSourceChanges' });
+        break;
+      case 'update-diff-apply': {
+        const proposalId = actionEl.dataset.proposalId || '';
+        if (proposalId) postToExtension({ type: 'applyWikiUpdate', proposalId });
+        break;
+      }
+      case 'update-diff-edit': {
+        const proposalId = actionEl.dataset.proposalId || '';
+        if (proposalId) postToExtension({ type: 'editWikiUpdate', proposalId });
+        break;
+      }
+      case 'update-diff-reject': {
+        const proposalId = actionEl.dataset.proposalId || '';
+        if (proposalId) postToExtension({ type: 'rejectWikiUpdate', proposalId });
+        break;
+      }
       case 'semantic-open-page': {
         const pagePath = actionEl.dataset.pagePath || '';
         this.closeSemanticReview(false);
@@ -982,7 +1010,7 @@ export class OpenLlmApp {
     if (!target || target.getAttribute('role') !== 'tab') {
       return;
     }
-    const tabs = Array.from(this.tabbarEl.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const tabs = Array.from(this.tabbarEl.querySelectorAll<HTMLElement>('[role="tab"]')).filter((tab) => !tab.hidden);
     const idx = tabs.indexOf(target);
     if (idx < 0) {
       return;
@@ -1124,6 +1152,17 @@ export class OpenLlmApp {
         this.state.semanticReview = message.state;
         this.renderLintOverlay();
         break;
+      case 'wikiUpdateDiff':
+        this.state.updateDiff = message.diff;
+        this.state.updateDiffDismissed = false;
+        this.renderLintOverlay();
+        break;
+      case 'sourceChangesPending':
+        this.state.sourceChanges = message.state || { changedPaths: [], reviewQueued: false, reviewPending: false };
+        if (this.state.currentTab === 'wiki') {
+          this.renderWikiMain();
+        }
+        break;
       case 'ask':
         this.handleAskPayload(message.payload);
         break;
@@ -1131,7 +1170,7 @@ export class OpenLlmApp {
         this.handleTabMessage(message.tab, message.pagePath, message.openAsk);
         break;
       case 'notice':
-        this.showToast(message.kind, message.message);
+        this.showToast(message.kind, message.message, message.action);
         if (message.kind === 'error') {
           if (this.state.savingSettings) {
             this.state.savingSettings = false;
@@ -1186,6 +1225,9 @@ export class OpenLlmApp {
       ask: emptyAskUi(),
       lint: null,
       semanticReview: null,
+      updateDiff: null,
+      updateDiffDismissed: false,
+      sourceChanges: { changedPaths: [], reviewQueued: false, reviewPending: false },
       overlayResult: null,
       models: { provider: null, loading: false, list: [], error: null },
       testStatus: { state: 'idle', message: '' },
@@ -1203,9 +1245,7 @@ export class OpenLlmApp {
     this.splashEl.hidden = true;
     this.appEl.hidden = false;
 
-    if (!this.state.kb && this.state.currentTab !== 'settings' && this.state.currentTab !== 'wikis') {
-      this.state.currentTab = 'wiki';
-    }
+    this.state.currentTab = resolveInitialTab(Boolean(this.state.kb), this.state.currentTab);
 
     this.updateHeader();
     this.updateTabs();
@@ -1333,6 +1373,8 @@ export class OpenLlmApp {
 
   private handleQueue(queue: GenerationQueueItem[]): void {
     this.state.queue = Array.isArray(queue) ? queue : [];
+    this.updateTabs();
+    this.updateRunSpinner();
     if (this.state.currentTab === 'result') {
       this.renderResult();
     } else if (this.state.currentTab === 'wikis') {
@@ -1370,7 +1412,7 @@ export class OpenLlmApp {
   }
 
   private handleTabMessage(tab: PanelTab, pagePath?: string, openAsk = false): void {
-    if (!this.state.kb && tab !== 'settings' && tab !== 'wiki' && tab !== 'wikis') {
+    if (!this.state.kb && tab !== 'settings' && tab !== 'wiki' && tab !== 'wikis' && tab !== 'result') {
       // sem wiki, só faz sentido onboarding/ajustes
       this.state.currentTab = 'wiki';
       this.applyTabVisibility();
@@ -1437,7 +1479,7 @@ export class OpenLlmApp {
     if (!this.initialized) {
       return;
     }
-    const effective = !this.state.kb && tab !== 'settings' && tab !== 'wikis' ? 'wiki' : tab;
+    const effective = this.canOpenTab(tab) ? tab : this.state.library.length > 0 ? 'wikis' : 'wiki';
     this.state.currentTab = effective;
     this.persistUi();
     this.updateTabs();
@@ -1450,19 +1492,19 @@ export class OpenLlmApp {
   }
 
   private applyTabVisibility(): void {
-    if (!this.state.kb && this.state.currentTab !== 'settings' && this.state.currentTab !== 'wikis') {
+    if (!this.state.kb && this.state.currentTab !== 'settings' && this.state.currentTab !== 'wikis' && this.state.currentTab !== 'result') {
       this.state.currentTab = 'wiki';
     }
     const hasKb = Boolean(this.state.kb);
     const tab = this.state.currentTab;
     const showSettings = tab === 'settings';
-    const showOnboarding = !hasKb && !showSettings && tab !== 'wikis';
+    const showOnboarding = !hasKb && !showSettings && tab !== 'wikis' && tab !== 'result';
 
-    this.tabbarEl.hidden = !(hasKb || this.state.library.length > 0);
+    this.tabbarEl.hidden = !(hasKb || this.state.library.length > 0 || tab === 'result' || showSettings);
     this.onboardingEl.hidden = !showOnboarding;
     this.viewWikiEl.hidden = !(hasKb && tab === 'wiki');
     this.viewGraphEl.hidden = !(hasKb && tab === 'graph');
-    this.viewResultEl.hidden = !(hasKb && tab === 'result');
+    this.viewResultEl.hidden = tab !== 'result';
     this.viewWikisEl.hidden = !(tab === 'wikis');
     this.viewSettingsEl.hidden = !showSettings;
     if (showOnboarding) {
@@ -1471,7 +1513,7 @@ export class OpenLlmApp {
   }
 
   private onTabShown(tab: PanelTab): void {
-    if (!this.state.kb && tab !== 'settings' && tab !== 'wikis') {
+    if (!this.state.kb && tab !== 'settings' && tab !== 'wikis' && tab !== 'result') {
       this.applyTabVisibility();
       return;
     }
@@ -1495,25 +1537,46 @@ export class OpenLlmApp {
 
   private updateTabs(): void {
     const hasKb = Boolean(this.state.kb);
-    this.tabbarEl.hidden = !(hasKb || this.state.library.length > 0);
+    const showProgressTab = this.state.currentTab === 'result' || this.hasGenerationActivity();
+    this.tabbarEl.hidden = !(hasKb || this.state.library.length > 0 || showProgressTab || this.state.currentTab === 'settings');
     const tabs = Array.from(this.tabbarEl.querySelectorAll<HTMLElement>('[role="tab"]'));
     for (const tabBtn of tabs) {
       const tab = tabBtn.dataset.tab as PanelTab;
-      const active = (hasKb || tab === 'wikis' || tab === 'settings') && tab === this.state.currentTab;
+      const available = this.canOpenTab(tab);
+      tabBtn.hidden = !available;
+      const active = available && tab === this.state.currentTab;
       tabBtn.setAttribute('aria-selected', String(active));
       tabBtn.tabIndex = active ? 0 : -1;
       tabBtn.classList.toggle('is-active', active);
     }
+    const resultLabel = this.tabbarEl.querySelector<HTMLElement>('#tab-result-label');
+    if (resultLabel) {
+      resultLabel.textContent = !hasKb || this.hasGenerationActivity() ? 'Andamento' : 'Resultado';
+    }
     const dot = this.tabbarEl.querySelector('#tab-run-dot') as HTMLElement | null;
     if (dot) {
-      dot.hidden = this.state.run.status !== 'running';
+      dot.hidden = !this.hasGenerationActivity();
     }
+  }
+
+  private canOpenTab(tab: PanelTab): boolean {
+    if (this.state.kb) {
+      return true;
+    }
+    if (tab === 'result' || tab === 'settings') {
+      return true;
+    }
+    return tab === 'wikis' && this.state.library.length > 0;
+  }
+
+  private hasGenerationActivity(): boolean {
+    return this.state.run.status === 'running' || this.state.queue.some((item) => item.status === 'queued' || item.status === 'running');
   }
 
   private updateRunSpinner(): void {
     const dot = this.tabbarEl.querySelector('#tab-run-dot') as HTMLElement | null;
     if (dot) {
-      dot.hidden = this.state.run.status !== 'running';
+      dot.hidden = !this.hasGenerationActivity();
     }
   }
 
@@ -1895,6 +1958,28 @@ export class OpenLlmApp {
     const page = this.state.currentPage;
     const previousPath = this.lastRenderedPagePath;
     const prevScroll = page && previousPath === page.path ? scroller.scrollTop : 0;
+    const sourceChanges = this.state.sourceChanges || { changedPaths: [], reviewQueued: false, reviewPending: false };
+    const pendingChanges = sourceChanges.changedPaths || [];
+    const pendingPreview = pendingChanges.slice(0, 5).map((entry) => `<code>${esc(entry)}</code>`).join(' · ');
+    const pendingMore = pendingChanges.length > 5 ? `<span class="source-change-more">+${pendingChanges.length - 5}</span>` : '';
+    const pendingStatus = sourceChanges.reviewPending
+      ? 'Proposta de atualização pronta e pendente de decisão.'
+      : sourceChanges.reviewQueued
+        ? 'Análise em andamento para montar a proposta de atualização.'
+        : 'Mudanças detectadas nas fontes. A wiki atual ainda não foi alterada.';
+    const pendingBanner = pendingChanges.length
+      ? `<section class="source-change-alert" role="status" aria-live="polite">
+          <div class="source-change-head">
+            <span class="source-change-badge">⚡ Fontes alteradas</span>
+            <strong>${esc(pendingStatus)}</strong>
+          </div>
+          <p>Arquivos detectados: ${pendingPreview || '<code>alterações detectadas</code>'} ${pendingMore}</p>
+          <div class="source-change-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-action="review-source-changes">${sourceChanges.reviewPending ? 'Reabrir proposta' : 'Revisar alterações'}</button>
+            <span class="muted">Sem IA automática: você confirma antes de enviar.</span>
+          </div>
+        </section>`
+      : '';
 
     if (!this.state.kb) {
       this.wikiMainEl.innerHTML = '';
@@ -1903,6 +1988,7 @@ export class OpenLlmApp {
     if (!page) {
       if (this.state.currentPagePath) {
         this.wikiMainEl.innerHTML = `
+          ${pendingBanner}
           <div class="wiki-state">
             <span class="state-spinner">${icon('spinner', 26, 'spin')}</span>
             <strong>Carregando página…</strong>
@@ -1910,6 +1996,7 @@ export class OpenLlmApp {
           </div>`;
       } else {
         this.wikiMainEl.innerHTML = `
+          ${pendingBanner}
           <div class="wiki-state">
             <span class="state-icon">${icon('book', 28)}</span>
             <strong>${this.state.pages.length === 0 ? 'Sua wiki ainda está vazia' : 'Escolha uma página para ler'}</strong>
@@ -1966,6 +2053,7 @@ export class OpenLlmApp {
 
     const body = page.body || '';
     this.wikiMainEl.innerHTML = `
+      ${pendingBanner}
       <article class="page-article">
         ${wikiAskLauncher}
         <header class="page-head">
@@ -2440,6 +2528,8 @@ export class OpenLlmApp {
     const previousActiveId = (document.activeElement as HTMLElement | null)?.id || '';
     const run = this.state.run;
     const result = run.result || this.state.result;
+    const queuedItem = this.state.queue.find((item) => item.status === 'running') ??
+      this.state.queue.find((item) => item.status === 'queued');
     const statusKey = `${run.id}:${run.status}:${run.stage}`;
     const statusChanged = this.lastResultStatusKey !== statusKey;
     this.lastResultStatusKey = statusKey;
@@ -2447,6 +2537,8 @@ export class OpenLlmApp {
     let html = '';
     if (run.status === 'running') {
       html = this.runningResultHtml(run);
+    } else if (queuedItem) {
+      html = this.queuedResultHtml(queuedItem);
     } else if (run.status === 'done' && result) {
       html = this.doneResultHtml(result);
     } else if (run.status === 'error') {
@@ -2514,6 +2606,32 @@ export class OpenLlmApp {
           <div class="run-log-head"><span class="mini-label">Registro</span><span class="muted">Últimas ${logs.length} entradas</span></div>
           <div class="run-log" id="run-log" role="log" aria-live="polite" aria-label="Registro da execução">${logLines}</div>
         </div>
+      </div>`;
+  }
+
+  private queuedResultHtml(item: GenerationQueueItem): string {
+    const isQueued = item.status === 'queued';
+    const percent = Math.max(0, Math.min(100, Math.round(item.percent || 0)));
+    const message = item.message || (isQueued ? 'A geração começará assim que chegar sua vez.' : 'Preparando as fontes para análise.');
+    const cancel = isQueued
+      ? `<button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" data-action="cancel-queued-run" data-queue-id="${esc(item.id)}">${icon('close', 13)}<span>Remover da fila</span></button>`
+      : '';
+    return `
+      <div class="result-scroll">
+        <div class="result-hero is-running">
+          <span class="eyebrow">${isQueued ? 'Na fila de geração' : 'Preparando a geração'}</span>
+          <h1>${isQueued ? 'Sua wiki está na fila' : 'Preparando sua wiki'}<span class="dots-anim" aria-hidden="true">…</span></h1>
+          <p class="result-sub" aria-live="polite">${esc(message)}</p>
+          <div class="progress-row">
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-label="Progresso da preparação da wiki"><div class="progress-fill" style="width:${percent}%"></div></div>
+            <span class="progress-pct">${percent}%</span>
+          </div>
+          <div class="progress-meta">
+            <span class="stage-pill">${esc(item.stageLabel || (isQueued ? 'Na fila' : 'Preparando'))}</span>
+            ${cancel}
+          </div>
+        </div>
+        ${this.generationQueueHtml()}
       </div>`;
   }
 
@@ -2729,12 +2847,12 @@ export class OpenLlmApp {
       <div class="result-scroll">
         <div class="empty-hero">
           <span class="empty-icon">${icon('sparkle', 26)}</span>
-          <h1>${hasKb ? 'Pronto para gerar conhecimento' : 'Nenhuma wiki aberta ainda'}</h1>
-          <p>${hasKb ? 'Reanalise a pasta para acompanhar cada etapa: varredura, análise por lotes, síntese, páginas e grafo.' : 'Gere a wiki de uma pasta para ver aqui o progresso e o resultado final com as descobertas mais importantes.'}</p>
+          <h1>${hasKb ? 'Pronto para gerar conhecimento' : 'Sua wiki começa aqui'}</h1>
+          <p>${hasKb ? 'Reanalise a pasta para acompanhar cada etapa: varredura, análise por lotes, síntese, páginas e grafo.' : 'Escolha uma pasta para começar. Esta tela acompanha as etapas, a fila e o resultado final em tempo real.'}</p>
           ${
             hasKb
               ? `<button type="button" class="btn btn-primary" data-action="retry-run">${icon('play', 15)}<span>Reanalisar pasta</span></button>`
-              : `<button type="button" class="btn btn-primary" data-action="generate-wiki">${icon('sparkle', 16)}<span>Gerar Wiki da Pasta</span></button>`
+              : `<button type="button" class="btn btn-primary" data-action="generate-wiki">${icon('sparkle', 16)}<span>Escolher pasta e gerar Wiki</span></button>`
           }
           ${this.ingestionDisclosureHtml()}
         </div>
@@ -2868,6 +2986,10 @@ export class OpenLlmApp {
   }
 
   private closeLint(restoreFocus = true): void {
+    if (this.state.updateDiff) {
+      this.closeUpdateDiff(restoreFocus);
+      return;
+    }
     if (this.state.semanticReview) {
       this.closeSemanticReview(restoreFocus);
       return;
@@ -2890,7 +3012,42 @@ export class OpenLlmApp {
     if (restoreFocus) this.lintOverlayEl.querySelector<HTMLElement>('[data-action="semantic-review-start"]')?.focus();
   }
 
+  private closeUpdateDiff(restoreFocus = true): void {
+    if (this.state.updateDiff?.requiresDecision) {
+      this.state.updateDiffDismissed = true;
+    } else {
+      this.state.updateDiff = null;
+      this.state.updateDiffDismissed = false;
+    }
+    this.renderLintOverlay();
+    if (restoreFocus) this.root.querySelector<HTMLElement>('#tab-wiki')?.focus();
+  }
+
   private renderLintOverlay(): void {
+    const updateDiff = this.state.updateDiff;
+    if (updateDiff && !this.state.updateDiffDismissed) {
+      const files = updateDiff.files.map((file) => {
+        const label = file.status === 'added' ? 'Nova página' : file.status === 'removed' ? 'Removida' : 'Atualizada';
+        const reordered = file.reordered ? '<span class="wiki-diff-flag">Ordem alterada</span>' : '';
+        const changes = [
+          ...file.removals.map((line) => `<div class="wiki-diff-line is-removed"><span>−</span><code>${esc(line || ' ')}</code></div>`),
+          ...file.additions.map((line) => `<div class="wiki-diff-line is-added"><span>+</span><code>${esc(line || ' ')}</code></div>`)
+        ].join('');
+        return `<article class="wiki-diff-file"><header><span class="wiki-diff-state ${file.status}">${label}</span>${reordered}<code>${esc(file.path)}</code></header><div class="wiki-diff-content">${changes || '<p class="muted">Sem diferenças textuais resumíveis.</p>'}</div></article>`;
+      }).join('');
+      const sourceList = updateDiff.changedSources.map((source) => `<code>${esc(source)}</code>`).join(' · ');
+      const decisionButtons = updateDiff.requiresDecision && updateDiff.proposalId
+        ? `<button class="btn btn-primary" data-action="update-diff-apply" data-proposal-id="${esc(updateDiff.proposalId)}">Aplicar mudanças</button>
+           <button class="btn btn-ghost" data-action="update-diff-edit" data-proposal-id="${esc(updateDiff.proposalId)}">Editar antes de aplicar</button>
+           <button class="btn btn-ghost btn-danger-ghost" data-action="update-diff-reject" data-proposal-id="${esc(updateDiff.proposalId)}">Rejeitar</button>`
+        : '<button class="btn btn-primary" data-action="update-diff-close">Concluído</button>';
+      const decisionHint = updateDiff.requiresDecision
+        ? '<p class="wiki-diff-decision">Nenhum arquivo da wiki foi gravado ainda. Escolha aplicar, editar ou rejeitar.</p>'
+        : '';
+      this.lintOverlayEl.innerHTML = `<div class="overlay-backdrop lint-backdrop" data-action="lint-backdrop"><section class="modal-card lint-card wiki-diff-card" role="dialog" aria-modal="true" aria-labelledby="wiki-diff-title" tabindex="-1"><header class="modal-head"><div><span class="eyebrow">Atualização revisável</span><h2 id="wiki-diff-title">O que mudaria na wiki</h2><p class="modal-sub">${updateDiff.files.length} página(s) com diferenças · fontes: ${sourceList || 'alterações detectadas'}</p></div><button class="icon-btn" data-action="update-diff-close" aria-label="Fechar diferenças">×</button></header><div class="modal-body lint-body">${decisionHint}${files || '<section class="wiki-diff-empty"><span>✓</span><h3>A wiki já estava em dia</h3><p>As alterações não mudaram o conteúdo das páginas geradas.</p></section>'}${updateDiff.truncated ? '<p class="wiki-diff-truncated">Prévia resumida para manter a revisão leve. Abra as páginas no editor para conferir o conteúdo completo.</p>' : ''}</div><footer class="modal-foot">${decisionButtons}</footer></section></div>`;
+      window.setTimeout(() => this.lintOverlayEl.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }), 20);
+      return;
+    }
     const semantic = this.state.semanticReview;
     if (semantic) {
       const report = semantic.report;
@@ -3472,7 +3629,7 @@ export class OpenLlmApp {
 
   /* --------------------------------- Toasts -------------------------------- */
 
-  private showToast(kind: 'info' | 'success' | 'warn' | 'error', message: string): void {
+  private showToast(kind: 'info' | 'success' | 'warn' | 'error', message: string, action?: NoticeAction): void {
     if (!this.toastsEl) {
       return;
     }
@@ -3494,6 +3651,19 @@ export class OpenLlmApp {
       div.classList.add('is-leaving');
       window.setTimeout(() => div.remove(), 160);
     };
+    if (action) {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'toast-action';
+      actionBtn.textContent = action.label;
+      actionBtn.addEventListener('click', () => {
+        this.setTab('settings');
+        remove();
+      });
+      if (closeBtn) {
+        div.insertBefore(actionBtn, closeBtn);
+      }
+    }
     closeBtn?.addEventListener('click', remove);
     this.toastsEl.appendChild(div);
     window.setTimeout(remove, kind === 'error' ? 6500 : 4200);

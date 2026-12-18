@@ -1,6 +1,33 @@
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import type { ScanResult } from '../types';
+import type { ScanFile, ScanResult } from '../types';
 import { detectDomain } from './scanner';
+import { normalizeNewlines } from '../util/paths';
+
+export function hasScannableSourcesInScope(scan: ScanResult, scopePaths: ReadonlySet<string>): boolean {
+  const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+  const normalizedScope = new Set([...scopePaths].map(normalize));
+  return scan.files.some((file) => normalizedScope.has(normalize(file.path)));
+}
+
+export async function reviewedSourcesUnchanged(files: readonly ScanFile[]): Promise<boolean> {
+  for (const file of files) {
+    try {
+      const stat = await fs.lstat(file.absPath);
+      if (!stat.isFile() || normalizeNewlines(await fs.readFile(file.absPath, 'utf8')) !== file.content) return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+  return true;
+}
+
+export function preservesIncrementalInventory(scan: ScanResult, reviewed: ScanResult, previousPaths: readonly string[]): boolean {
+  const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+  const selected = new Set(reviewed.files.map((file) => normalize(file.path)));
+  return reviewed.files.length === scan.files.length && previousPaths.every((filePath) => selected.has(normalize(filePath)));
+}
 
 /** Retorna a varredura exata aprovada pelo usuário, sem arquivos desmarcados. */
 export function selectReviewedSources(scan: ScanResult, selectedPaths: readonly string[]): ScanResult {

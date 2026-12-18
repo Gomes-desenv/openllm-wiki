@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { selectReviewedSources, validateReviewedSources } from '../../src/pipeline/sourceReview';
+import { hasScannableSourcesInScope, preservesIncrementalInventory, reviewedSourcesUnchanged, selectReviewedSources, validateReviewedSources } from '../../src/pipeline/sourceReview';
 import { reviewWikiSemantics } from '../../src/pipeline/semanticReview';
 import { FakeLlmProvider } from '../helpers/fake-provider';
 import type { ScanResult } from '../../src/types';
@@ -22,6 +22,25 @@ test('source review filters selections and rejects empty, unknown, or mismatched
   assert.throws(() => selectReviewedSources(scan, []), /pelo menos uma fonte/);
   assert.throws(() => selectReviewedSources(scan, ['missing.md']), /não pertence/);
   assert.throws(() => validateReviewedSources(reviewed, join(root, 'other')), /outra pasta/);
+  assert.equal(preservesIncrementalInventory(scan, reviewed, ['a.md', 'b.md']), false);
+  const all = selectReviewedSources(scan, ['a.md', 'b.md']);
+  assert.equal(preservesIncrementalInventory(scan, all, ['a.md', 'b.md']), true);
+  assert.equal(preservesIncrementalInventory(scan, all, ['a.md', 'missing.md']), false);
+  assert.equal(hasScannableSourcesInScope(scan, new Set(['./A.MD'])), true);
+  assert.equal(hasScannableSourcesInScope(scan, new Set(['deleted.md'])), false);
+});
+
+test('reviewed sources detect a second edit or deletion before application', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'reviewed-source-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'a.md');
+  await writeFile(file, 'one\r\ntwo');
+  const scanFile = { path: 'a.md', absPath: file, bytes: 8, chars: 7, language: 'markdown', group: 'doc' as const, content: 'one\ntwo' };
+  assert.equal(await reviewedSourcesUnchanged([scanFile]), true);
+  await writeFile(file, 'one\nchanged');
+  assert.equal(await reviewedSourcesUnchanged([scanFile]), false);
+  await rm(file);
+  assert.equal(await reviewedSourcesUnchanged([scanFile]), false);
 });
 
 test('semantic review bounds citations, saves a traceable report, and logs the run', async (t) => {
