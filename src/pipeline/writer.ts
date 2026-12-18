@@ -33,6 +33,7 @@ import {
 } from '../util/text';
 import { toTag } from '../util/tokens';
 import { sha256Hex } from '../util/hash';
+import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
 import { loadPages, parseFrontmatter } from './graph';
 import { sanitizeWikilinks } from './normalize';
 import { DOMAIN_PROFILES } from './prompts';
@@ -1171,6 +1172,9 @@ export interface WriteWikiOutput {
 
 export async function writeIncrementalWiki(input: Omit<WriteWikiInput, 'synthesis'>): Promise<WriteWikiOutput> {
   const kbAbs = path.resolve(input.kbPath);
+  for (const relative of ['wiki', 'wiki/sources', 'wiki/index.md', 'wiki/log.md']) {
+    await assertSafeWikiPath(kbAbs, path.join(kbAbs, relative));
+  }
   const date = isoDate(input.now ?? new Date());
   const pages = await loadPages(kbAbs);
   const sourcePages = pages.filter((page) => page.meta.type === 'source');
@@ -1228,6 +1232,7 @@ export async function writeIncrementalWiki(input: Omit<WriteWikiInput, 'synthesi
     }
     sourceTitleByPath.set(planned.path, title);
     const fileAbs = path.join(kbAbs, relPath);
+    await assertSafeWikiPath(kbAbs, fileAbs);
     if (matches.length === 0) {
       try {
         await fs.lstat(fileAbs);
@@ -1262,7 +1267,8 @@ export async function writeIncrementalWiki(input: Omit<WriteWikiInput, 'synthesi
       pagesUnchanged.push(relPath);
     } else {
       await fs.mkdir(path.dirname(fileAbs), { recursive: true });
-      await fs.writeFile(fileAbs, content, 'utf8');
+      await assertSafeWikiPath(kbAbs, fileAbs);
+      await writeWikiFile(fileAbs, content);
       pagesWritten.push(relPath);
     }
   }
@@ -1417,6 +1423,14 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
   const date = isoDate(now);
   const nowIso = isoDateTime(now);
   const kbAbs = path.resolve(input.kbPath);
+  await fs.mkdir(kbAbs, { recursive: true });
+  for (const relative of [
+    'wiki', 'wiki/overview.md', 'wiki/index.md', 'wiki/log.md',
+    'wiki/sources', 'wiki/entities', 'wiki/concepts', 'wiki/synthesis', 'wiki/queries',
+    'wiki/comparisons/.gitkeep', 'schema.md', 'purpose.md',
+  ]) {
+    await assertSafeWikiPath(kbAbs, path.join(kbAbs, relative));
+  }
   const labels = labelsFor(input.language);
   const { knowledge, plan, synthesis } = input;
   const warnings: string[] = [];
@@ -1682,6 +1696,9 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
   };
 
   const allWrites: PageWrite[] = [...writes, indexEntry, logEntry];
+  for (const page of allWrites) {
+    await assertSafeWikiPath(kbAbs, path.join(kbAbs, page.relPath));
+  }
 
   // ---- grava páginas geradas ----
   for (const page of allWrites) {
@@ -1710,7 +1727,8 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
       continue;
     }
     await fs.mkdir(path.dirname(fileAbs), { recursive: true });
-    await fs.writeFile(fileAbs, content, 'utf8');
+    await assertSafeWikiPath(kbAbs, fileAbs);
+    await writeWikiFile(fileAbs, content);
     pagesWritten.push(page.relPath);
   }
 
@@ -1719,7 +1737,8 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
   await fs.mkdir(comparisonsDir, { recursive: true });
   const gitkeep = path.join(comparisonsDir, '.gitkeep');
   if (!(await readExisting(gitkeep))) {
-    await fs.writeFile(gitkeep, '', 'utf8');
+    await assertSafeWikiPath(kbAbs, gitkeep);
+    await writeWikiFile(gitkeep, '');
   }
 
   // ---- limpeza de páginas obsoletas nas pastas geradas ----
@@ -1732,6 +1751,7 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
       const wikiRel = `${dirRel}/${rel}`;
       if (!expected.has(wikiRel)) {
         const fileAbs = path.join(dirAbs, rel);
+        await assertSafeWikiPath(kbAbs, fileAbs);
         const content = await readExisting(fileAbs);
         if (content === null || !isUnmodifiedGeneratedPage(content)) {
           warnings.push(`Página obsoleta editada ou sem marcador preservada: ${wikiRel}.`);
@@ -1747,7 +1767,8 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
   // ---- schema.md e purpose.md (criados na primeira vez; preservados depois) ----
   const schemaAbs = path.join(kbAbs, 'schema.md');
   if (!(await readExisting(schemaAbs))) {
-    await fs.writeFile(schemaAbs, markGeneratedGuidance(SCHEMA_TEMPLATE(path.basename(kbAbs), labels)), 'utf8');
+    await assertSafeWikiPath(kbAbs, schemaAbs);
+    await writeWikiFile(schemaAbs, markGeneratedGuidance(SCHEMA_TEMPLATE(path.basename(kbAbs), labels)));
     pagesWritten.push('schema.md');
   }
   const purposeAbs = path.join(kbAbs, 'purpose.md');
@@ -1759,7 +1780,8 @@ export async function writeWiki(input: WriteWikiInput): Promise<WriteWikiOutput>
       fileCount: plan.sources.length,
       synthesis,
     });
-    await fs.writeFile(purposeAbs, markGeneratedGuidance(purpose), 'utf8');
+    await assertSafeWikiPath(kbAbs, purposeAbs);
+    await writeWikiFile(purposeAbs, markGeneratedGuidance(purpose));
     pagesWritten.push('purpose.md');
   }
 
@@ -1807,6 +1829,8 @@ export async function appendLogEntry(kbPath: string, input: AppendLogInput): Pro
   const date = input.date ?? isoDate(new Date());
   const labels = labelsFor(input.language);
   const logAbs = path.join(kbAbs, 'wiki', 'log.md');
+  await fs.mkdir(kbAbs, { recursive: true });
+  await assertSafeWikiPath(kbAbs, logAbs);
   const existing = await readExisting(logAbs);
   const title = input.title || labels.logTitle;
   let headerBody: string;
@@ -1847,7 +1871,8 @@ export async function appendLogEntry(kbPath: string, input: AppendLogInput): Pro
     body: `${headerBody}\n${newEntries}`,
   });
   await fs.mkdir(path.dirname(logAbs), { recursive: true });
-  await fs.writeFile(logAbs, content, 'utf8');
+  await assertSafeWikiPath(kbAbs, logAbs);
+  await writeWikiFile(logAbs, content);
   return 'wiki/log.md';
 }
 
@@ -1858,6 +1883,8 @@ export async function regenerateIndex(
   options: { markGenerated?: boolean } = {}
 ): Promise<string> {
   const kbAbs = path.resolve(kbPath);
+  await fs.mkdir(kbAbs, { recursive: true });
+  await assertSafeWikiPath(kbAbs, path.join(kbAbs, 'wiki', 'index.md'));
   const state = await readStateJson(kbAbs);
   const language: OutputLanguage = state?.language === 'en' || state?.language === 'es' ? state.language : 'pt-BR';
   const labels = labelsFor(language);
@@ -1919,7 +1946,8 @@ export async function regenerateIndex(
   const previous = await readExisting(fileAbs);
   if (previous !== content) {
     await fs.mkdir(path.dirname(fileAbs), { recursive: true });
-    await fs.writeFile(fileAbs, content, 'utf8');
+    await assertSafeWikiPath(kbAbs, fileAbs);
+    await writeWikiFile(fileAbs, content);
   }
   return relPath;
 }

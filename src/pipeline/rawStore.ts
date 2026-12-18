@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import type { ScanResult, SourceManifest, SourceManifestFile } from '../types';
 import { sha256Hex } from '../util/hash';
 import { cleanRelPath, isSafeRelPath, toPosix } from '../util/paths';
+import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
 
 export interface RawSnapshotResult {
   manifest: SourceManifest;
@@ -23,8 +24,9 @@ export interface RawSnapshotResult {
 async function readIfExists(fileAbs: string): Promise<string | null> {
   try {
     return await fs.readFile(fileAbs, 'utf8');
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
 }
 
@@ -82,6 +84,17 @@ export async function writeRawSnapshot(
   const kbAbs = path.resolve(kbPath);
   const rawDir = path.join(kbAbs, 'raw');
   const sourcesDir = path.join(rawDir, 'sources');
+  await fs.mkdir(kbAbs, { recursive: true });
+  await assertSafeWikiPath(kbAbs, sourcesDir);
+  await assertSafeWikiPath(kbAbs, path.join(rawDir, 'manifest.json'));
+  for (const file of scan.files) {
+    const relPath = cleanRelPath(file.path);
+    if (!isSafeRelPath(relPath)) continue;
+    const targetAbs = path.resolve(sourcesDir, relPath);
+    const relative = path.relative(sourcesDir, targetAbs);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) continue;
+    await assertSafeWikiPath(kbAbs, targetAbs);
+  }
   await fs.mkdir(sourcesDir, { recursive: true });
 
   const written: string[] = [];
@@ -117,13 +130,15 @@ export async function writeRawSnapshot(
     if (relToSources.startsWith('..') || path.isAbsolute(relToSources)) {
       continue;
     }
+    await assertSafeWikiPath(kbAbs, targetAbs);
     expectedRel.add(relToSources);
     const existing = await readIfExists(targetAbs);
     if (existing !== null && existing === file.content) {
       reused.push(rawPath);
     } else {
       await fs.mkdir(path.dirname(targetAbs), { recursive: true });
-      await fs.writeFile(targetAbs, file.content, 'utf8');
+      await assertSafeWikiPath(kbAbs, targetAbs);
+      await writeWikiFile(targetAbs, file.content);
       written.push(rawPath);
     }
     manifestFiles.push({
@@ -142,7 +157,9 @@ export async function writeRawSnapshot(
   const existingRaw = options.preserveUnselected ? [] : await listFilesRecursive(sourcesDir);
   for (const rel of existingRaw) {
     if (!expectedRel.has(rel)) {
-      await fs.rm(path.join(sourcesDir, rel), { force: true });
+      const target = path.join(sourcesDir, rel);
+      await assertSafeWikiPath(kbAbs, target);
+      await fs.rm(target, { force: true });
       removed.push(`raw/sources/${rel}`);
       await pruneEmptyDirs(path.dirname(path.join(sourcesDir, rel)), sourcesDir);
     }
@@ -161,10 +178,12 @@ export async function writeRawSnapshot(
       : scan.skipped.map((item) => ({ path: item.path, reason: item.reason })),
   };
   const manifestPath = path.join(rawDir, 'manifest.json');
+  await assertSafeWikiPath(kbAbs, manifestPath);
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
   const previous = await readIfExists(manifestPath);
   if (previous !== manifestText) {
-    await fs.writeFile(manifestPath, manifestText, 'utf8');
+    await assertSafeWikiPath(kbAbs, manifestPath);
+    await writeWikiFile(manifestPath, manifestText);
   }
 
   return { manifest, written, reused, removed };

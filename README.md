@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square" alt="Licença MIT" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-0.3.0-38bdf8?style=flat-square" alt="Versão 0.3.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-0.3.1-38bdf8?style=flat-square" alt="Versão 0.3.1" /></a>
   <img src="https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white" alt="VS Code 1.95 ou superior" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
   <img src="https://img.shields.io/badge/distribui%C3%A7%C3%A3o-.vsix-8b5cf6?style=flat-square" alt="Distribuição em .vsix" />
@@ -20,7 +20,7 @@
 | | |
 | --- | --- |
 | **Extensão** | `cerebro-studio.openllm-wiki` |
-| **Versão** | 0.3.0 |
+| **Versão** | 0.3.1 |
 | **VS Code** | 1.95 ou superior |
 | **Licença** | MIT |
 | **Provedores de IA** | Modelos do VS Code, OpenAI-compatível, Anthropic e Gemini |
@@ -46,7 +46,7 @@
 - [Atalhos de teclado](#atalhos-de-teclado)
 - [Boas práticas com git](#boas-práticas-com-git)
 - [Solução de problemas](#solução-de-problemas)
-- [Limitações conhecidas da v0.3.0](#limitações-conhecidas-da-v030)
+- [Limitações conhecidas da v0.3.1](#limitações-conhecidas-da-v031)
 - [Desenvolvimento e testes](#desenvolvimento-e-testes)
 - [Documentação](#documentação)
 - [Licença e créditos](#licença-e-créditos)
@@ -145,13 +145,13 @@ openllm-wiki/
 
 ## Instalação
 
-### Opção 1: arquivo `.vsix` da v0.3.0
+### Opção 1: arquivo `.vsix` da v0.3.1
 
-1. Baixe [OpenLLM Wiki 0.3.0 (.vsix)](https://raw.githubusercontent.com/Gomes-desenv/openllm-wiki/main/baixei-aqui/openllm-wiki-0.3.0.vsix). No repositório, o arquivo fica em `baixei-aqui/openllm-wiki-0.3.0.vsix`.
+1. Baixe [OpenLLM Wiki 0.3.1 (.vsix)](https://raw.githubusercontent.com/Gomes-desenv/openllm-wiki/main/baixei-aqui/openllm-wiki-0.3.1.vsix). No repositório, o arquivo fica em `baixei-aqui/openllm-wiki-0.3.1.vsix`.
 2. No VS Code, abra a aba **Extensões**, clique em `...` (canto superior direito) e escolha **Install from VSIX...**. Ou use o terminal:
 
 ```bash
-code --install-extension "caminho/para/openllm-wiki-0.3.0.vsix"
+code --install-extension "caminho/para/openllm-wiki-0.3.1.vsix"
 ```
 
 3. Confie na pasta ou no workspace ao abrir (veja abaixo).
@@ -169,7 +169,7 @@ Depois, abra a pasta do projeto no VS Code e pressione `F5` para iniciar uma jan
 
 ### Opção 3: VS Code Marketplace
 
-A publicação no Marketplace não faz parte da v0.3.0; a distribuição do pacote é pelo arquivo `.vsix`.
+A publicação no Marketplace não faz parte da v0.3.1; a distribuição do pacote é pelo arquivo `.vsix`.
 
 ### Confiança no workspace (Restricted Mode)
 
@@ -199,7 +199,7 @@ Você pode iniciar de três jeitos:
 
 Escolha a pasta. A extensão cria `<pasta>/openllm-wiki/`, abre o painel e começa a execução. Acompanhe na aba **Resultado**; para interromper, use **Cancelar** (no topo) ou o botão de cancelar do progresso. Ao terminar com sucesso, o grafo aparece com um cartão de resumo da wiki pronta.
 
-> **Atenção aos tokens:** a v0.3.0 não exibe uma prévia de custo. A primeira execução chama o provedor somente depois da seleção e confirmação das fontes. Veja [Privacidade, custos e segurança](#privacidade-custos-e-segurança) para estimar o consumo e limitar os custos.
+> **Atenção aos tokens:** a v0.3.1 não exibe uma prévia de custo. A primeira execução chama o provedor somente depois da seleção e confirmação das fontes. Veja [Privacidade, custos e segurança](#privacidade-custos-e-segurança) para estimar o consumo e limitar os custos.
 
 ### 3. Explore
 
@@ -229,6 +229,8 @@ Se duas fontes tiverem caminhos que diferem apenas em maiúsculas e minúsculas,
 Se o processo da extensão for interrompido durante a aplicação, ao reabrir a wiki a extensão tenta restaurar a versão anterior e mantém a proposta e cópias de segurança em uma pasta `.openllm-recovered-*`. Se a aplicação já havia terminado, a versão aplicada é mantida e a cópia da proposta é marcada como concluída. A recuperação bloqueia arquivos alterados ou registros não reconhecidos e informa onde estão as cópias para revisão manual. Se a própria recuperação for interrompida, ela também exige revisão manual; não apague essas pastas antes de conferir os arquivos.
 
 Feche outras janelas ou programas que possam editar a mesma wiki durante a aplicação ou a recuperação. Edições simultâneas por programas externos não podem ser protegidas integralmente; a recuperação não garante proteção contra queda de energia ou falha do disco.
+
+Por segurança, a preparação e a aplicação de propostas recusam links simbólicos nas pastas e arquivos gerenciados da wiki. A gravação dos retratos também verifica o destino real e recusa links nos caminhos usados.
 
 ### 6. Verifique a saúde da wiki (lint)
 
@@ -318,6 +320,8 @@ Todas as configurações usam o prefixo `openllm.`. As de provedor e modelo são
 
 ## Privacidade, custos e segurança
 
+> **Atualização de segurança:** a v0.3.0 podia seguir links simbólicos em caminhos gerenciados da wiki. Use a v0.3.1 ou mais recente, que recusa esses links antes de gravar.
+
 ### O que sai do seu computador
 
 O OpenLLM Wiki **não tem servidor próprio, não coleta telemetria e não envia dados para a Cérebro Studio**. As únicas requisições de rede são feitas diretamente do seu VS Code para o provedor de IA que você configurou (`baseUrl`), usando a sua chave.
@@ -363,7 +367,7 @@ Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manife
 
 ### Quanto custa (tokens e lotes)
 
-O OpenLLM Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.3.0 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
+O OpenLLM Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.3.1 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
 
 | Etapa | Volume enviado | Como limitar |
 | --- | --- | --- |
@@ -417,7 +421,7 @@ openllm-wiki/
 
 ## Idioma
 
-- A **interface** da extensão está em português do Brasil na v0.3.0 (abas, botões, avisos e relatórios).
+- A **interface** da extensão está em português do Brasil na v0.3.1 (abas, botões, avisos e relatórios).
 - A configuração `openllm.outputLanguage` (`pt-BR`, `en` ou `es`) controla o idioma do **conteúdo gerado**: páginas, resumos, respostas, perguntas sugeridas, `purpose.md` e `schema.md`.
 
 ## Atalhos de teclado
@@ -462,14 +466,14 @@ openllm-wiki/
 | Os ícones do OpenLLM Wiki não aparecem na barra de atividades | Verifique se a extensão está habilitada e recarregue a janela do VS Code se necessário. |
 | Quero recomeçar tudo com outro modelo | Troque o modelo em Ajustes e use **Regerar tudo** na aba Resultado; o cache é ignorado e todos os lotes são refeitos. |
 
-## Limitações conhecidas da v0.3.0
+## Limitações conhecidas da v0.3.1
 
 - **Só arquivos de texto.** A leitura de PDFs, DOCX, planilhas e imagens não faz parte desta versão (o roadmap prevê extratores opcionais).
 - **Sem busca vetorial ou embeddings.** A consulta usa relevância lexical somada ao grau no grafo, adequada a uma escala moderada (cerca de 100 fontes e centenas de páginas).
 - **Sem comunidades no grafo.** As cores representam o tipo de página; detecção de comunidades (Louvain) está no roadmap.
 - **Sem prévia de custo antes de gerar.** Revise as fontes e confirme antes das chamadas ao provedor; use também os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar para controlar o consumo.
 - **Interface fixa em português do Brasil.** Apenas o conteúdo gerado segue `openllm.outputLanguage`.
-- **Distribuição por `.vsix`.** A publicação no VS Code Marketplace não faz parte da v0.3.0.
+- **Distribuição por `.vsix`.** A publicação no VS Code Marketplace não faz parte da v0.3.1.
 - **Revisão semântica não valida fatos.** Ela aponta possíveis lacunas ou trechos desatualizados com referências para conferência humana; confirme as conclusões nas fontes.
 - **Conteúdo de IA merece revisão.** Resumos, relações, riscos e respostas podem conter imprecisões; as fontes e os links ajudam a conferir.
 

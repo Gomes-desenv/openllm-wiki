@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build as buildWithEsbuild } from 'esbuild';
-import { applyManagedWikiArtifacts, hashManagedWikiArtifacts, recoverInterruptedWikiApply } from '../../src/pipeline/wikiApply';
+import { applyManagedWikiArtifacts, hashManagedWikiArtifacts, prepareReviewWorkspace, recoverInterruptedWikiApply } from '../../src/pipeline/wikiApply';
 import { createWikiUpdateDiff, sourcesWithinTwoConnections } from '../../src/pipeline/wikiDiff';
 import {
   changedManifestSources, fingerprintSources, fingerprintsUnchanged, loadProposalRecords,
@@ -15,6 +15,56 @@ import { scanFolder } from '../../src/pipeline/scanner';
 import { restrictScanToScope, selectReviewedSources } from '../../src/pipeline/sourceReview';
 import { readManifest, writeRawSnapshot } from '../../src/pipeline/rawStore';
 import type { GraphData, WikiPageMeta } from '../../src/types';
+
+test('proposta e aplicação recusam links nos artefatos gerenciados', async (t) => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'wiki-review-links-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const live = join(root, 'live');
+  const external = join(root, 'external');
+  await fs.mkdir(join(live, 'raw'), { recursive: true });
+  await fs.mkdir(external);
+  const sentinel = join(external, 'item.md');
+  await fs.writeFile(sentinel, 'não alterar');
+  const link = join(live, 'raw', 'sources');
+  try {
+    await fs.symlink(external, link, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (error) {
+    if (['EPERM', 'EACCES', 'ENOTSUP'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+      t.skip('criação de link de diretório não está disponível');
+      return;
+    }
+    throw error;
+  }
+  await assert.rejects(() => prepareReviewWorkspace(live), /link simbólico/i);
+  assert.equal((await fs.readdir(live)).some((name) => name.startsWith('.openllm-review-')), false);
+  assert.equal(await fs.readFile(sentinel, 'utf8'), 'não alterar');
+  await fs.rm(link, { recursive: true, force: true });
+  const unrelated = join(live, 'external-shortcut');
+  await fs.symlink(external, unrelated, process.platform === 'win32' ? 'junction' : 'dir');
+  let canCopyLink = true;
+  try {
+    await fs.cp(unrelated, join(root, 'reference-link'), { recursive: true });
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'ENOTSUP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    canCopyLink = false;
+  }
+  if (canCopyLink) {
+    const copied = await prepareReviewWorkspace(live);
+    assert.equal((await fs.lstat(join(copied, 'external-shortcut'))).isSymbolicLink(), true);
+    assert.equal(await fs.readFile(join(copied, 'external-shortcut', 'item.md'), 'utf8'), 'não alterar');
+    await fs.rm(copied, { recursive: true, force: true });
+  } else {
+    await assert.rejects(() => prepareReviewWorkspace(live), (error: NodeJS.ErrnoException) =>
+      ['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code ?? ''));
+  }
+
+  const stage = join(root, 'stage');
+  for (const directory of ['wiki', 'raw', '.openllm']) await fs.mkdir(join(stage, directory), { recursive: true });
+  for (const file of ['schema.md', 'purpose.md']) await fs.writeFile(join(stage, file), 'orientação');
+  await fs.symlink(external, join(stage, 'wiki', 'sources'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(() => applyManagedWikiArtifacts(stage, live), /link simbólico/i);
+  assert.equal(await fs.readFile(sentinel, 'utf8'), 'não alterar');
+});
 
 test('proposal recovery keeps manual edits and rejects changed or added sources', async (t) => {
   const root = await fs.mkdtemp(join(tmpdir(), 'wiki-recovery-'));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFile, writeFile, rm, mkdir } from 'node:fs/promises';
-import { addEdgeCases, makeSampleWorkspace, removeDir } from '../helpers/fs-cases';
+import { addEdgeCases, makeSampleWorkspace, makeTempDir, removeDir, tryCreateDirLink, tryCreateFileLink } from '../helpers/fs-cases';
 import { classifyFile, detectDomain, isSecretFile, looksBinary, scanFolder } from '../../src/pipeline/scanner';
 import { batchCacheKey, synthesisCacheKey, writeCache, readBatchCache, readSynthesisCache, listCacheKeys } from '../../src/pipeline/cache';
 import { writeRawSnapshot, readManifest } from '../../src/pipeline/rawStore';
@@ -87,6 +87,53 @@ test('UT-RW-01: snapshot raw, reuso, remoção e manifesto', async (t) => {
   await rm(join(kb, 'raw', 'sources', 'README.md'), { force: true });
   const again = await writeRawSnapshot(kb, scan, '2026-12-17T12:02:00Z');
   assert.ok(again.written.includes('raw/sources/README.md'));
+});
+
+test('snapshot bloqueia links nos componentes de destino e preserva arquivos externos à wiki', async (t) => {
+  for (const kind of ['wiki-root', 'raw', 'sources', 'nested', 'file', 'manifest'] as const) {
+    await t.test(kind, async (subtest) => {
+      const root = await makeTempDir('openllm-raw-links-');
+      subtest.after(() => removeDir(root));
+      const source = join(root, 'source');
+      const kb = join(root, 'wiki');
+      const external = join(root, 'external');
+      await mkdir(join(source, 'docs'), { recursive: true });
+      await mkdir(external, { recursive: true });
+      await mkdir(kb, { recursive: true });
+      await writeFile(join(source, 'docs', 'item.md'), 'novo conteúdo');
+      const sentinel = join(external, 'item.md');
+      await writeFile(sentinel, 'não alterar');
+      const scan = await scanFolder(source);
+      let linked = false;
+      if (kind === 'wiki-root') {
+        await rm(kb, { recursive: true });
+        linked = tryCreateDirLink(external, kb);
+      } else if (kind === 'raw') {
+        linked = tryCreateDirLink(external, join(kb, 'raw'));
+      } else {
+        await mkdir(join(kb, 'raw'), { recursive: true });
+        if (kind === 'sources') {
+          linked = tryCreateDirLink(external, join(kb, 'raw', 'sources'));
+        } else if (kind === 'manifest') {
+          linked = tryCreateFileLink(sentinel, join(kb, 'raw', 'manifest.json'));
+        } else {
+          await mkdir(join(kb, 'raw', 'sources'), { recursive: true });
+          if (kind === 'nested') {
+            linked = tryCreateDirLink(external, join(kb, 'raw', 'sources', 'docs'));
+          } else {
+            await mkdir(join(kb, 'raw', 'sources', 'docs'));
+            linked = tryCreateFileLink(sentinel, join(kb, 'raw', 'sources', 'docs', 'item.md'));
+          }
+        }
+      }
+      if (!linked) {
+        subtest.skip('criação deste tipo de link não está disponível');
+        return;
+      }
+      await assert.rejects(() => writeRawSnapshot(kb, scan), /link simbólico/i);
+      assert.equal(await readFile(sentinel, 'utf8'), 'não alterar');
+    });
+  }
 });
 
 test('UT-CACHE-01: chave determinística, troca de modelo/prompt e validação', async (t) => {

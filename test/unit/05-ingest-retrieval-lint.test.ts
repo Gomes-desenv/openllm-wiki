@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { makeSampleWorkspace, removeDir } from '../helpers/fs-cases';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { makeSampleWorkspace, removeDir, tryCreateDirLink } from '../helpers/fs-cases';
 import { FakeLlmProvider } from '../helpers/fake-provider';
 import { llmFixture } from '../helpers/paths';
 import { ingestWiki } from '../../src/pipeline/ingest';
@@ -16,6 +16,8 @@ import { selectReviewedSources } from '../../src/pipeline/sourceReview';
 import { readManifest } from '../../src/pipeline/rawStore';
 import { loadPages } from '../../src/pipeline/graph';
 import { changedManifestSources } from '../../src/pipeline/proposalStore';
+import { createWikiPlan, writeIncrementalWiki, writeWiki } from '../../src/pipeline/writer';
+import type { MergedKnowledge } from '../../src/types';
 
 test('ING-01/ING-02/ING-13/ING-14: ingest ponta a ponta fake, cache, reused e segredo', async (t) => {
   const source = await makeSampleWorkspace();
@@ -137,6 +139,98 @@ test('atualização parcial sem inventário anterior falha antes de chamar IA', 
   await assert.rejects(() => ingestWiki({ sourcePath: source, kbPath: kb, provider, reviewedScan, incremental: true }), /inventário anterior/);
   assert.equal(provider.callCount, 0);
   assert.equal(await readFile(join(kb, 'wiki', 'overview.md'), 'utf8'), before);
+});
+
+test('atualização parcial não grava páginas através de link de diretório', async (t) => {
+  const source = await makeSampleWorkspace();
+  const kb = join(source, 'openllm-wiki');
+  t.after(() => removeDir(source));
+  await ingestWiki({ sourcePath: source, kbPath: kb, provider: FakeLlmProvider.fromFixtures(['batch-ok.json', 'synthesis-ok.json']) });
+  const external = join(source, 'external');
+  await mkdir(external);
+  const sentinel = join(external, 'sentinel.md');
+  await writeFile(sentinel, 'não alterar');
+  const sourcesDir = join(kb, 'wiki', 'sources');
+  await rename(sourcesDir, join(kb, 'wiki', 'original-sources'));
+  if (!tryCreateDirLink(external, sourcesDir)) {
+    t.skip('criação de link de diretório não está disponível');
+    return;
+  }
+  await writeFile(join(source, 'src', 'app.ts'), 'fonte alterada');
+  const scan = await scanFolder(source, { excludeAbsPath: kb });
+  const reviewedScan = selectReviewedSources(scan, ['src/app.ts']);
+  await assert.rejects(() => ingestWiki({
+    sourcePath: source, kbPath: kb, reviewedScan, incremental: true, force: true,
+    provider: FakeLlmProvider.fromFixtures(['batch-ok.json']),
+  }), /link simbólico/i);
+  assert.equal(await readFile(sentinel, 'utf8'), 'não alterar');
+});
+
+test('geração completa não grava páginas através de link de diretório', async (t) => {
+  const source = await makeSampleWorkspace();
+  const kb = join(source, 'openllm-wiki');
+  t.after(() => removeDir(source));
+  const external = join(source, 'external');
+  await mkdir(kb);
+  await mkdir(external);
+  const sentinel = join(external, 'overview.md');
+  await writeFile(sentinel, 'não alterar');
+  if (!tryCreateDirLink(external, join(kb, 'wiki'))) {
+    t.skip('criação de link de diretório não está disponível');
+    return;
+  }
+  await assert.rejects(() => ingestWiki({
+    sourcePath: source, kbPath: kb,
+    provider: FakeLlmProvider.fromFixtures(['batch-ok.json', 'synthesis-ok.json']),
+  }), /link simbólico/i);
+  assert.equal(await readFile(sentinel, 'utf8'), 'não alterar');
+});
+
+test('geração rejeita link no armazenamento de estado antes de chamar IA', async (t) => {
+  const source = await makeSampleWorkspace();
+  const kb = join(source, 'openllm-wiki');
+  t.after(() => removeDir(source));
+  const external = join(source, 'external');
+  await mkdir(kb);
+  await mkdir(external);
+  const sentinel = join(external, 'sentinel.md');
+  await writeFile(sentinel, 'não alterar');
+  if (!tryCreateDirLink(external, join(kb, '.openllm'))) {
+    t.skip('criação de link de diretório não está disponível');
+    return;
+  }
+  const provider = new FakeLlmProvider();
+  await assert.rejects(() => ingestWiki({ sourcePath: source, kbPath: kb, provider }), /link simbólico/i);
+  assert.equal(provider.callCount, 0);
+  assert.equal(await readFile(sentinel, 'utf8'), 'não alterar');
+});
+
+test('escritores recusam diretório da wiki ligado para fora da raiz', async (t) => {
+  const root = await makeSampleWorkspace();
+  t.after(() => removeDir(root));
+  const kb = join(root, 'kb');
+  const external = join(root, 'external');
+  await mkdir(kb);
+  await mkdir(external);
+  const sentinel = join(external, 'overview.md');
+  await writeFile(sentinel, 'não alterar');
+  if (!tryCreateDirLink(external, join(kb, 'wiki'))) {
+    t.skip('criação de link de diretório não está disponível');
+    return;
+  }
+  const knowledge: MergedKnowledge = { entities: [], concepts: [], relations: [], contradictions: [], openQuestions: [] };
+  const input = {
+    kbPath: kb, sourceRoot: root, folderName: 'source', domain: 'general' as const,
+    language: 'pt-BR' as const, knowledge, sources: [],
+    plan: createWikiPlan({ knowledge, sources: [], files: [], language: 'pt-BR' }),
+    provider: 'test', model: 'test',
+  };
+  await assert.rejects(() => writeIncrementalWiki(input), /link simbólico/i);
+  await assert.rejects(() => writeWiki({
+    ...input,
+    synthesis: { overviewMarkdown: 'resumo', themes: [], keyFindings: [], risks: [], openQuestions: [], suggestedQuestions: [] },
+  }), /link simbólico/i);
+  assert.equal(await readFile(sentinel, 'utf8'), 'não alterar');
 });
 
 test('ING-09/ING-12/ING-15: cancelamento e erro não corrompem a wiki', async (t) => {

@@ -2,9 +2,16 @@
 
 ## [Unreleased]
 
-### Segurança e documentação
+## [0.3.1] — 2026-12-18
 
-- Esclarecidos os dados enviados pela revisão semântica, o suporte de segurança e o download do VSIX 0.3.0.
+### Segurança
+
+- Rejeitados links simbólicos nos caminhos de artefatos gerenciados da wiki para impedir gravações fora da raiz escolhida.
+- Mantida a cópia normal de links fora das áreas gerenciadas.
+
+### Documentação
+
+- Corrigidas as instruções de empacotamento e instalação do VSIX; `npm run package` gera o arquivo na raiz antes da cópia para a pasta pública.
 
 ## [0.3.0] — 2026-12-18
 

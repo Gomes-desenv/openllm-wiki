@@ -1,12 +1,44 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import * as path from 'node:path';
+import { assertSafeWikiPath, MANAGED_WIKI_ARTIFACTS } from '../util/safeWikiPath';
 
-const MANAGED_ARTIFACTS = ['wiki', 'raw', '.openllm', 'schema.md', 'purpose.md'];
+const MANAGED_ARTIFACTS = MANAGED_WIKI_ARTIFACTS;
 const TRANSACTION_PREFIX = '.openllm-apply-';
 const JOURNAL = 'transaction.json';
 const COMMIT = 'committed';
 const RECOVERY_LOCK = '.recovery-in-progress';
+
+async function rejectManagedSymlink(source: string): Promise<boolean> {
+  if ((await fs.lstat(source)).isSymbolicLink()) {
+    throw new Error(`Link simbólico não permitido em artefato gerenciado da wiki: ${source}`);
+  }
+  return true;
+}
+
+export async function prepareReviewWorkspace(kbPath: string): Promise<string> {
+  await assertSafeWikiPath(kbPath, kbPath);
+  const entries = await fs.readdir(kbPath);
+  const stage = await fs.mkdtemp(path.join(kbPath, '.openllm-review-'));
+  try {
+    for (const entry of entries) {
+      if (entry.startsWith('.openllm-review-') || entry.startsWith('.openllm-apply-') || entry.startsWith('.openllm-recovered-')) continue;
+      const managed = MANAGED_ARTIFACTS.includes(process.platform === 'win32' ? entry.toLowerCase() : entry);
+      await fs.cp(path.join(kbPath, entry), path.join(stage, entry), {
+        recursive: true,
+        filter: managed ? rejectManagedSymlink : undefined,
+      });
+    }
+    return stage;
+  } catch (error) {
+    try {
+      await fs.rm(stage, { recursive: true, force: true });
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], `Falha ao preparar a proposta e limpar ${stage}.`);
+    }
+    throw error;
+  }
+}
 
 interface TransactionEntry {
   name: string;
@@ -244,6 +276,8 @@ export async function applyManagedWikiArtifacts(
   toKbPath: string,
   options: ApplyOptions = {}
 ): Promise<string | undefined> {
+  await assertSafeWikiPath(fromKbPath, fromKbPath);
+  await assertSafeWikiPath(toKbPath, toKbPath);
   const rename = options.rename ?? fs.rename;
   const pending = (await fs.readdir(toKbPath)).find((name) => name.startsWith(TRANSACTION_PREFIX));
   if (pending) throw new Error(`Há uma aplicação anterior para revisar em ${path.join(toKbPath, pending)}.`);
@@ -268,6 +302,7 @@ export async function applyManagedWikiArtifacts(
         recursive: true,
         errorOnExist: true,
         force: false,
+        filter: rejectManagedSymlink,
       });
     }
     const stage = path.relative(toKbPath, fromKbPath);

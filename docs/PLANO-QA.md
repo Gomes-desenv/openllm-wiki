@@ -1,12 +1,12 @@
-# Plano de QA — OpenLLM Wiki (v0.3.0)
+# Plano de QA — OpenLLM Wiki (v0.3.1)
 
 > **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
 **Dona do documento:** QA Extensão VS Code
-**Última atualização:** 2026-12-18 (revisão da versão 0.3.0)
+**Última atualização:** 2026-12-18 (revisão da versão 0.3.1)
 **Fontes vinculantes:** [`ARQUITETURA.md`](ARQUITETURA.md), [`ESTUDO-LLM-WIKI.md`](ESTUDO-LLM-WIKI.md), [`src/types.ts`](../src/types.ts), [`package.json`](../package.json)
 
-> **Estado atual:** este documento mantém a matriz de critérios criada na Fase 1; não use os estados históricos abaixo como resultado da versão atual. Para evidências da 0.3.0, consulte [`TESTES.md`](TESTES.md) e o workflow [`CI`](../.github/workflows/ci.yml), que executa unitários, integração no VS Code estável e mínimo, e verificações visuais.
+> **Estado atual:** este documento mantém a matriz de critérios criada na Fase 1; não use os estados históricos abaixo como resultado da versão atual. Para evidências da 0.3.1, consulte [`TESTES.md`](TESTES.md) e o workflow [`CI`](../.github/workflows/ci.yml), que executa unitários, integração no VS Code estável e mínimo, e verificações visuais.
 
 ---
 
@@ -539,8 +539,8 @@ A interface é HTML+JS local (`media/webview.js`, `media/webview.css`). O harnes
 | PK-01 | `npm run build` | Gera `out/extension.js`, `media/webview.js`, `media/webview.css` | P | P0 |
 | PK-02 | `vsce package --no-dependencies` | `.vsix` gerado sem erro; inclui `out/`, `media/`, `package.json`, `LICENSE`, `CHANGELOG.md`, `README.md` | P | P0 |
 | PK-03 | Conteúdo do `.vsix` | Sem `src/`, `test/`, `integration/`, `docs/`, `scripts/`, `node_modules/`, `out-test/`, `*.map` | P | P0 |
-| PK-04 | Instalação limpa (`code --install-extension baixei-aqui/openllm-wiki-0.3.0.vsix --extensions-dir <temp>`) | Instala sem erro | P | P0 |
-| PK-05 | Extensão instalada | Aparece em `--list-extensions --show-versions` como `cerebro-studio.openllm-wiki@0.3.0` | P | P0 |
+| PK-04 | Instalação limpa (`code --install-extension baixei-aqui/openllm-wiki-0.3.1.vsix --extensions-dir <temp>`) | Instala sem erro | P | P0 |
+| PK-05 | Extensão instalada | Aparece em `--list-extensions --show-versions` como `cerebro-studio.openllm-wiki@0.3.1` | P | P0 |
 | PK-06 | Ativação real do VSIX instalado (janela com perfil temporário) | Ativa, comandos funcionam, logo/ícone da activity bar aparece | P | P0 |
 | PK-07 | Desinstalação | Remove sem deixar arquivos em `--extensions-dir` | P | P1 |
 | PK-08 | Ícone e README | `media/icon.png`, `README.md` e `media/openllm-activity.svg` existem (ver L-15) | P | P0 |

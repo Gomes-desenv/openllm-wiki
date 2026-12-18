@@ -52,7 +52,7 @@ import { reviewWikiSemantics } from './pipeline/semanticReview';
 import { askWiki, saveQueryAnswer } from './pipeline/ask';
 import { ingestWiki } from './pipeline/ingest';
 import { createWikiUpdateDiff, sourcesWithinTwoConnections } from './pipeline/wikiDiff';
-import { applyManagedWikiArtifacts, hashManagedWikiArtifacts, recoverInterruptedWikiApply } from './pipeline/wikiApply';
+import { applyManagedWikiArtifacts, hashManagedWikiArtifacts, prepareReviewWorkspace, recoverInterruptedWikiApply } from './pipeline/wikiApply';
 import { readManifest } from './pipeline/rawStore';
 import {
   changedManifestSources, fingerprintSources, fingerprintsUnchanged, loadProposalRecords, matchesReviewedInventory,
@@ -856,7 +856,7 @@ export class OpenLlmPanel {
     if (!inventory) throw new Error('O inventário revisado não está disponível. Revise as fontes novamente.');
     const before = await this.readWikiSnapshot(item.kbPath);
     const beforeHash = await hashManagedWikiArtifacts(item.kbPath);
-    const stagedKbPath = await this.prepareReviewWorkspace(item.kbPath);
+    const stagedKbPath = await prepareReviewWorkspace(item.kbPath);
     const revisionAtStart = this.reviewedScanRevisions.get(item.id);
     if (revisionAtStart === undefined || revisionAtStart !== this.sourceChangeRevision || !(await reviewedSourcesUnchanged(reviewedScan.files))) {
       await fs.rm(stagedKbPath, { recursive: true, force: true });
@@ -951,25 +951,6 @@ export class OpenLlmPanel {
     } else {
       this.notice('info', 'Proposta mantida pendente para decisão posterior.');
     }
-  }
-
-  private async prepareReviewWorkspace(kbPath: string): Promise<string> {
-    const entries = await fs.readdir(kbPath);
-    const stagedKbPath = await fs.mkdtemp(path.join(kbPath, '.openllm-review-'));
-    try {
-      for (const entry of entries) {
-        if (entry.startsWith('.openllm-review-') || entry.startsWith('.openllm-apply-') || entry.startsWith('.openllm-recovered-')) continue;
-        await fs.cp(path.join(kbPath, entry), path.join(stagedKbPath, entry), { recursive: true });
-      }
-    } catch (error) {
-      try {
-        await fs.rm(stagedKbPath, { recursive: true, force: true });
-      } catch (cleanupError) {
-        throw new AggregateError([error, cleanupError], `Falha ao preparar a proposta e limpar ${stagedKbPath}.`);
-      }
-      throw error;
-    }
-    return stagedKbPath;
   }
 
   private async applyWikiUpdateProposal(proposalId: string): Promise<void> {

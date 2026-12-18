@@ -1,9 +1,9 @@
-# Runbook de testes — OpenLLM Wiki 0.3.0
+# Runbook de testes — OpenLLM Wiki 0.3.1
 
 > **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
 Este documento descreve os comandos e resultados de validação da versão **OpenLLM Wiki
-0.3.0** (`cerebro-studio.openllm-wiki`). A suíte automática usa provedores falsos e
+0.3.1** (`cerebro-studio.openllm-wiki`). A suíte automática usa provedores falsos e
 servidores locais; não envia conteúdo a provedores de IA nem consome créditos.
 
 - Plano de testes, matriz de casos (`SC`, `DM`, `RW`, `PR`, `JS`, `NR`, `MG`, `WR`,
@@ -24,7 +24,7 @@ e verificação visual em Chromium.
 | Item | Neste ambiente |
 | --- | --- |
 | Node / npm | Node 24 no CI; Node 26.15.0 no ambiente local de validação |
-| VS Code real | 1.151.0 x64 e 1.95.0 isolado no ambiente local; CI testa a versão estável e a mínima |
+| VS Code real | 1.151.0 x64 no ambiente local; CI testa a versão estável e a mínima 1.95.0 |
 | Verificação visual | Python 3.12 + Playwright 1.66.0 + Chromium no CI |
 
 Nos comandos abaixo, `node` significa o caminho completo acima quando o Node não
@@ -40,10 +40,11 @@ npm run package
 python scripts/preview/verify.py
 ```
 
-**Evidência local da 0.3.0:** 63/63 testes unitários; 35/35 testes de integração
-tanto no VS Code 1.151.0 quanto no 1.95.0 isolado; e 153/153 critérios da prévia
-visual passaram. Esses números são aprovação de casos executados, não cobertura
-percentual de código. O projeto não configura medidor de cobertura.
+**Evidência local da 0.3.1:** 73 testes passaram, nenhum falhou e 2 testes de links
+simbólicos para arquivos foram pulados porque o Windows não permitiu criá-los;
+35/35 testes de integração passaram no VS Code 1.151.0; 153/153 critérios da
+prévia visual passaram. Esses números são aprovação de casos executados, não
+cobertura percentual de código. O projeto não configura medidor de cobertura.
 
 O `.gitignore` ignora `out-test/`; `test/` e `integration/` estão no
 `.vscodeignore`, então nada disso vai para o VSIX.
@@ -366,7 +367,9 @@ duração de 10,2 s. Relatório atualizado em `out-test/integration-report.json`
 
 ## 5. VSIX
 
-O artefato atual é [`baixei-aqui/openllm-wiki-0.3.0.vsix`](../baixei-aqui/openllm-wiki-0.3.0.vsix).
+O artefato atual é [`baixei-aqui/openllm-wiki-0.3.1.vsix`](../baixei-aqui/openllm-wiki-0.3.1.vsix).
+`npm run package` gera o VSIX na raiz do repositório; copie-o para `baixei-aqui`
+antes de instalar ou atualizar o artefato público.
 O README contém o link de download público e a instalação recomendada por arquivo.
 `README.md`, `media/icon.png` e `media/openllm-activity.svg` existem desde 17/12/2026
 (L-15 resolvida para o pacote). O `.vscodeignore` deixou de excluir
@@ -375,9 +378,11 @@ no VS Code e no Marketplace (PKG-06); o VSIX cresceu cerca de 6,3 MB por causa d
 
 ```powershell
 npm run package
+Copy-Item -LiteralPath .\openllm-wiki-0.3.1.vsix -Destination .\baixei-aqui\openllm-wiki-0.3.1.vsix -Force
 # instalação em perfil isolado, sem tocar no VS Code do usuário:
-code --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --install-extension baixei-aqui/openllm-wiki-0.3.0.vsix
-code --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --list-extensions --show-versions
+$testProfile = Join-Path $env:TEMP 'openllm-wiki-vsix-test'
+code --user-data-dir "$testProfile\ud" --extensions-dir "$testProfile\ext" --install-extension .\baixei-aqui\openllm-wiki-0.3.1.vsix
+code --user-data-dir "$testProfile\ud" --extensions-dir "$testProfile\ext" --list-extensions --show-versions
 ```
 
 **Histórico da v0.1.0, executado em 17/12/2026 (09:25):** `vsce package --no-dependencies --no-rewrite-relative-links`

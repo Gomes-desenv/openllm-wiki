@@ -7,6 +7,7 @@
  * Falha de IA emite `{ status: 'error' }` e lança `LlmError` amigável.
  */
 
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type {
   DigestSourceSummary,
@@ -31,6 +32,7 @@ import { cleanRelPath } from '../util/paths';
 import { friendlyMessage, isAbortError, LlmError } from '../llm/errors';
 import { scanFolder } from './scanner';
 import { validateReviewedSources } from './sourceReview';
+import { assertSafeManagedWiki } from '../util/safeWikiPath';
 import { writeRawSnapshot } from './rawStore';
 import { readWikiGuidance, wikiGuidanceHash } from './guidance';
 import {
@@ -452,6 +454,9 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
         `Nenhum arquivo textual foi encontrado em ${folderName} para analisar.${skippedNote} Escolha uma pasta com documentos, código ou dados textuais.`
       );
     }
+    await fs.mkdir(kbPath, { recursive: true });
+    await assertSafeManagedWiki(kbPath);
+
     const previousState = options.incremental ? await readState(kbPath) : null;
     if (options.incremental && (!previousState || path.resolve(previousState.sourceRoot) !== sourceRoot)) {
       throw new Error('O estado anterior da wiki não está disponível para atualização parcial.');
