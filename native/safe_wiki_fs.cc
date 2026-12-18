@@ -166,7 +166,7 @@ NtSetInformationFileFn NtSetInformationFileProc() {
 HANDLE OpenRoot(WinHandles& handles, const std::string& root) {
   const std::wstring wide = ToWide(root);
   HANDLE handle = CreateFileW(wide.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES |
-      FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | DELETE | SYNCHRONIZE,
+      FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | SYNCHRONIZE,
       FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   if (handle == INVALID_HANDLE_VALUE) throw std::runtime_error(WinError("Abrir raiz"));
@@ -197,19 +197,19 @@ HANDLE OpenDirectoryAt(WinHandles& handles, HANDLE parent, const std::string& na
   HANDLE child = INVALID_HANDLE_VALUE;
   auto create = NtCreateFileProc();
   NTSTATUS status = create(&child, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES |
-      FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | DELETE | SYNCHRONIZE,
+      FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | SYNCHRONIZE,
       &attributes, &io, nullptr, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
       FILE_OPEN, FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT |
           FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
   if (status < 0 && createMissing) {
     status = create(&child, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES |
-        FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | DELETE | SYNCHRONIZE,
+        FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | SYNCHRONIZE,
         &attributes, &io, nullptr, FILE_ATTRIBUTE_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE,
         FILE_CREATE, FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT |
             FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
     if (status < 0) {
       status = create(&child, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES |
-          FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | DELETE | SYNCHRONIZE,
+          FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | SYNCHRONIZE,
           &attributes, &io, nullptr, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
           FILE_OPEN, FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT |
               FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
@@ -408,7 +408,7 @@ void MakeDirectoryAt(const std::string& root, const std::vector<std::string>& se
   HANDLE created = INVALID_HANDLE_VALUE;
   NTSTATUS status = NtCreateFileProc()(&created,
       FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | FILE_ADD_FILE |
-          FILE_ADD_SUBDIRECTORY | DELETE | SYNCHRONIZE,
+          FILE_ADD_SUBDIRECTORY | SYNCHRONIZE,
       &attributes, &io, nullptr, FILE_ATTRIBUTE_DIRECTORY,
       FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_CREATE,
       FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT |
