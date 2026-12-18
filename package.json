@@ -43,7 +43,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true,
-      "description": "A extensão apenas lê os arquivos da pasta escolhida e grava a wiki dentro dela; não executa código do workspace. As chamadas à IA só acontecem quando você inicia uma geração ou faz uma pergunta."
+      "description": "A extensão não executa código do workspace. Ela lê fontes e grava wikis no local escolhido apenas após ações suas. Ações com IA enviam conteúdo selecionado ao provedor configurado; a revisão semântica opcional envia páginas da wiki e caminhos de fontes."
     }
   },
   "contributes": {

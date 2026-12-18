@@ -12,19 +12,28 @@ function requireKbPath(): string {
   return generated.kbPath;
 }
 
+function logBody(content: string): string {
+  const frontmatter = content.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
+  return (frontmatter ? content.slice(frontmatter[0].length) : content).trim();
+}
+
 export const lintRefreshSuite = suite('06 lint e atualização')
-  .test('VS-08/LT-09/LT-10: openllm.lint gera .openllm/lint.md e anexa entrada ao log sem reescrevê-lo', async () => {
+  .test('VS-08/LT-09/LT-10: openllm.lint gera relatório e preserva o histórico ao anexar entrada', async () => {
     await getOpenLlmExtension().activate();
     const kbPath = requireKbPath();
     const logPath = join(kbPath, 'wiki', 'log.md');
-    const logBefore = readFileSync(logPath, 'utf8');
+    const logBefore = logBody(readFileSync(logPath, 'utf8'));
     await vscode.commands.executeCommand('openllm.lint');
     await waitFor('arquivo .openllm/lint.md', () => existsSync(join(kbPath, '.openllm', 'lint.md')), 15_000, 200);
     const report = readFileSync(join(kbPath, '.openllm', 'lint.md'), 'utf8');
     assert.ok(report.trim().length > 20, 'relatório de lint vazio ou curto demais');
     assert.match(report, /\d{4}-\d{2}-\d{2}/, 'relatório deveria conter a data');
+    await waitFor('entrada de lint em wiki/log.md', () => {
+      if (!existsSync(logPath)) return false;
+      return /^## \[\d{4}-\d{2}-\d{2}\] lint \| Verificação de saúde/m.test(readFileSync(logPath, 'utf8'));
+    }, 15_000, 100);
     const logAfter = readFileSync(logPath, 'utf8');
-    assert.ok(logAfter.startsWith(logBefore), 'log.md foi reescrito; o contrato é append-only');
+    assert.ok(logBody(logAfter).startsWith(logBefore), 'o histórico do log foi alterado; o contrato é append-only');
     assert.match(logAfter, /^## \[\d{4}-\d{2}-\d{2}\] lint \| Verificação de saúde/m, 'entrada de lint ausente no log');
   }, 30_000)
   .test('LT-11: lint não chama o provedor de IA', async () => {

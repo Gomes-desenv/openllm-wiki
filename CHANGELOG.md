@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Segurança e documentação
+
+- Esclarecidos os dados enviados pela revisão semântica, o suporte de segurança e o download do VSIX 0.3.0.
+
 ## [0.3.0] — 2026-12-18
 
 ### Adicionado

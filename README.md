@@ -147,11 +147,11 @@ openllm-wiki/
 
 ### Opção 1: arquivo `.vsix` da v0.3.0
 
-1. Use o arquivo `openllm-wiki-0.3.0.vsix` quando ele for disponibilizado (ou gere você mesmo com `npm run package`).
+1. Baixe [OpenLLM Wiki 0.3.0 (.vsix)](https://raw.githubusercontent.com/Gomes-desenv/openllm-wiki/main/baixei-aqui/openllm-wiki-0.3.0.vsix). No repositório, o arquivo fica em `baixei-aqui/openllm-wiki-0.3.0.vsix`.
 2. No VS Code, abra a aba **Extensões**, clique em `...` (canto superior direito) e escolha **Install from VSIX...**. Ou use o terminal:
 
 ```bash
-code --install-extension openllm-wiki-0.3.0.vsix
+code --install-extension "caminho/para/openllm-wiki-0.3.0.vsix"
 ```
 
 3. Confie na pasta ou no workspace ao abrir (veja abaixo).
@@ -173,7 +173,7 @@ A publicação no Marketplace não faz parte da v0.3.0; a distribuição do paco
 
 ### Confiança no workspace (Restricted Mode)
 
-O OpenLLM Wiki **funciona em workspaces não confiáveis (Restricted Mode)**: não executa código do projeto, não instala nada e só lê ou escreve quando você inicia um comando. As chamadas ao provedor de IA só acontecem depois de uma ação sua (Gerar, Reanalisar, Perguntar ou Testar conexão). Ainda assim, gere wikis apenas de pastas confiáveis: o conteúdo dos arquivos incluídos é enviado ao provedor escolhido e copiado para `raw/sources/`.
+O OpenLLM Wiki **funciona em workspaces não confiáveis (Restricted Mode)**: não executa código do projeto, não instala nada e só lê ou escreve quando você inicia um comando. Chamadas ao provedor só acontecem após ações suas, como Gerar, Reanalisar, Perguntar, Revisar semanticamente, Testar conexão ou Buscar modelos. Ainda assim, gere wikis apenas de pastas confiáveis: o conteúdo dos arquivos incluídos é enviado ao provedor escolhido e copiado para `raw/sources/`.
 
 ## Primeiros passos
 
@@ -323,10 +323,11 @@ O que é enviado ao provedor:
 - **Análise em lotes:** as instruções do sistema (domínio, idioma, regras de formato) e, para cada lote, os caminhos relativos e o conteúdo textual dos arquivos incluídos, delimitados por `=== ARQUIVO [F1]: caminho ===`. Cada arquivo entra com no máximo `openllm.maxFileChars` caracteres (padrão 24.000); acima disso é truncado e o prompt avisa `[conteúdo truncado]`.
 - **Síntese:** o digest compacto da mescla (resumos, entidades, conceitos e relações, limitado a cerca de 60.000 caracteres) e as instruções de síntese.
 - **Consulta:** a sua pergunta e o conteúdo de até 8 páginas selecionadas da wiki (cerca de 28.000 caracteres de contexto).
+- **Revisão semântica opcional:** até 36 páginas da wiki (corpos limitados a 1.400 caracteres por página e 34.000 caracteres de contexto no total) e até 240 caminhos relativos do manifesto. Os snapshots de texto em `raw/sources/` não são lidos nem enviados por essa ação.
 - **Teste de conexão e busca de modelos:** uma mensagem curta ("Responda apenas: ok") ou a listagem de modelos do endpoint.
 - **Reparo de JSON:** se um lote voltar sem JSON válido, o texto inválido é reenviado uma vez pedindo correção.
 
-O que **não** é enviado: chaves de API, configurações, estado do VS Code, histórico de outros projetos, arquivos fora da pasta escolhida e arquivos ignorados pela varredura. O provedor escolhido pode reter os dados conforme a política de privacidade dele; consulte essa política.
+O que **não** é enviado: chaves de API, configurações, estado do VS Code, histórico de outros projetos, arquivos fora da pasta escolhida e arquivos ignorados pela varredura. A revisão semântica envia texto limitado das páginas da wiki e caminhos de fontes, não os snapshots em `raw/sources/`. O provedor escolhido pode reter os dados conforme a política de privacidade dele; consulte essa política.
 
 ### O que fica local
 
