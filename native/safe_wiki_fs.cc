@@ -1,5 +1,6 @@
 #include <napi.h>
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -91,6 +92,8 @@ std::string GetString(const Napi::Value& value, const char* label) {
 
 using NtCreateFileFn = NTSTATUS(NTAPI*)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
     PIO_STATUS_BLOCK, PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+using NtSetInformationFileFn = NTSTATUS(NTAPI*)(HANDLE, PIO_STATUS_BLOCK, PVOID,
+    ULONG, FILE_INFORMATION_CLASS);
 
 class WinHandles {
  public:
@@ -142,6 +145,13 @@ NtCreateFileFn NtCreateFileProc() {
   static auto function = reinterpret_cast<NtCreateFileFn>(
       GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtCreateFile"));
   if (!function) throw std::runtime_error("NtCreateFile não está disponível.");
+  return function;
+}
+
+NtSetInformationFileFn NtSetInformationFileProc() {
+  static auto function = reinterpret_cast<NtSetInformationFileFn>(
+      GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetInformationFile"));
+  if (!function) throw std::runtime_error("NtSetInformationFile não está disponível.");
   return function;
 }
 
@@ -250,6 +260,27 @@ HANDLE OpenFileAt(WinHandles& handles, HANDLE parent, const std::string& name,
   return handles.Keep(file);
 }
 
+void RenameHandleAt(HANDLE file, HANDLE parent, const std::string& name, bool replace) {
+  const std::wstring wide = ToWide(name);
+  const std::size_t fileNameLength = wide.size() * sizeof(wchar_t);
+  const std::size_t size = offsetof(FILE_RENAME_INFORMATION, FileName) + fileNameLength;
+  std::vector<std::uint8_t> storage(size);
+  auto* info = reinterpret_cast<FILE_RENAME_INFORMATION*>(storage.data());
+  info->ReplaceIfExists = replace ? TRUE : FALSE;
+  info->RootDirectory = parent;
+  info->FileNameLength = static_cast<ULONG>(fileNameLength);
+  std::memcpy(info->FileName, wide.data(), fileNameLength);
+  IO_STATUS_BLOCK io{};
+  const NTSTATUS status = NtSetInformationFileProc()(
+      file, &io, info, static_cast<ULONG>(storage.size()), FileRenameInformation);
+  if (status < 0) {
+    std::ostringstream message;
+    message << "Renomear arquivo relativo ao diretório falhou (NTSTATUS 0x"
+            << std::hex << static_cast<unsigned long>(status) << ").";
+    throw std::runtime_error(message.str());
+  }
+}
+
 void VerifyRegularFile(HANDLE file) {
   FILE_ATTRIBUTE_TAG_INFO tag{};
   FILE_STANDARD_INFO standard{};
@@ -289,20 +320,12 @@ bool WriteFileAt(Napi::Env env, const std::string& root,
     }
   }
 
-  const std::wstring targetName = ToWide(segments.back());
-  const std::size_t bytes = sizeof(FILE_RENAME_INFO) + targetName.size() * sizeof(wchar_t);
-  std::vector<std::uint8_t> storage(bytes);
-  auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
-  rename->ReplaceIfExists = exclusive ? FALSE : TRUE;
-  rename->RootDirectory = parent;
-  rename->FileNameLength = static_cast<DWORD>(targetName.size() * sizeof(wchar_t));
-  std::memcpy(rename->FileName, targetName.data(), rename->FileNameLength);
-  if (!SetFileInformationByHandle(file, FileRenameInfo, rename, static_cast<DWORD>(storage.size()))) {
-    const DWORD renameError = GetLastError();
+  try {
+    RenameHandleAt(file, parent, segments.back(), !exclusive);
+  } catch (...) {
     FILE_DISPOSITION_INFO disposition{TRUE};
     SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition));
-    SetLastError(renameError);
-    throw std::runtime_error(WinError("Instalar arquivo gravado"));
+    throw;
   }
   return true;
 }
@@ -339,7 +362,7 @@ void RenameAt(const std::string& root, const std::vector<std::string>& from,
   HANDLE sourceParent = OpenParent(handles, root, from, false);
   HANDLE targetParent = OpenParent(handles, root, to, false);
   HANDLE source = OpenFileAt(handles, sourceParent, from.back(),
-      DELETE | FILE_READ_ATTRIBUTES, FILE_OPEN, true);
+      DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_OPEN, true);
   FILE_ATTRIBUTE_TAG_INFO sourceTag{};
   FILE_STANDARD_INFO sourceStandard{};
   if (!GetFileInformationByHandleEx(source, FileAttributeTagInfo, &sourceTag, sizeof(sourceTag)) ||
@@ -349,19 +372,7 @@ void RenameAt(const std::string& root, const std::vector<std::string>& from,
        sourceStandard.NumberOfLinks != 1)) {
     throw std::runtime_error("Origem do rename é reparse point ou arquivo com hard link.");
   }
-  const std::wstring targetName = ToWide(to.back());
-  const std::size_t bytes = sizeof(FILE_RENAME_INFO) +
-      targetName.size() * sizeof(wchar_t);
-  std::vector<std::uint8_t> storage(bytes);
-  auto* info = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
-  info->ReplaceIfExists = replace ? TRUE : FALSE;
-  info->RootDirectory = targetParent;
-  info->FileNameLength = static_cast<DWORD>(targetName.size() * sizeof(wchar_t));
-  std::memcpy(info->FileName, targetName.data(), info->FileNameLength);
-  if (!SetFileInformationByHandle(source, FileRenameInfo, info,
-      static_cast<DWORD>(storage.size()))) {
-    throw std::runtime_error(WinError("Renomear arquivo por handle"));
-  }
+  RenameHandleAt(source, targetParent, to.back(), replace);
 }
 
 HANDLE OpenDirectoryPath(WinHandles& handles, const std::string& root,

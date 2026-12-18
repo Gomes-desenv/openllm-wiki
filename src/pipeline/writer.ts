@@ -1248,13 +1248,7 @@ export async function writeIncrementalWiki(input: Omit<WriteWikiInput, 'synthesi
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     }
-    let previous: string | null;
-    try {
-      previous = readWikiFile(kbAbs, fileAbs, 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      previous = null;
-    }
+    const previous = matches.length === 1 ? readWikiFile(kbAbs, fileAbs, 'utf8') : null;
     if (previous !== null && !isUnmodifiedGeneratedPage(previous)) {
       pagesUnchanged.push(relPath);
       warnings.push(`Página editada ou sem marcador preservada: ${relPath}.`);
@@ -1275,7 +1269,7 @@ export async function writeIncrementalWiki(input: Omit<WriteWikiInput, 'synthesi
     } else {
       await assertSafeWikiPath(kbAbs, fileAbs);
       await assertSafeWikiPath(kbAbs, fileAbs);
-      await writeWikiFile(kbAbs, fileAbs, content);
+      await writeWikiFile(kbAbs, fileAbs, content, { exclusive: matches.length === 0 });
       pagesWritten.push(relPath);
     }
   }
