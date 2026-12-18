@@ -94,6 +94,14 @@ using NtCreateFileFn = NTSTATUS(NTAPI*)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES
     PIO_STATUS_BLOCK, PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
 using NtSetInformationFileFn = NTSTATUS(NTAPI*)(HANDLE, PIO_STATUS_BLOCK, PVOID,
     ULONG, FILE_INFORMATION_CLASS);
+constexpr FILE_INFORMATION_CLASS kFileRenameInformation =
+    static_cast<FILE_INFORMATION_CLASS>(10);
+struct RelativeFileRenameInformation {
+  BOOLEAN ReplaceIfExists;
+  HANDLE RootDirectory;
+  ULONG FileNameLength;
+  WCHAR FileName[1];
+};
 
 class WinHandles {
  public:
@@ -263,16 +271,16 @@ HANDLE OpenFileAt(WinHandles& handles, HANDLE parent, const std::string& name,
 void RenameHandleAt(HANDLE file, HANDLE parent, const std::string& name, bool replace) {
   const std::wstring wide = ToWide(name);
   const std::size_t fileNameLength = wide.size() * sizeof(wchar_t);
-  const std::size_t size = offsetof(FILE_RENAME_INFORMATION, FileName) + fileNameLength;
+  const std::size_t size = offsetof(RelativeFileRenameInformation, FileName) + fileNameLength;
   std::vector<std::uint8_t> storage(size);
-  auto* info = reinterpret_cast<FILE_RENAME_INFORMATION*>(storage.data());
+  auto* info = reinterpret_cast<RelativeFileRenameInformation*>(storage.data());
   info->ReplaceIfExists = replace ? TRUE : FALSE;
   info->RootDirectory = parent;
   info->FileNameLength = static_cast<ULONG>(fileNameLength);
   std::memcpy(info->FileName, wide.data(), fileNameLength);
   IO_STATUS_BLOCK io{};
   const NTSTATUS status = NtSetInformationFileProc()(
-      file, &io, info, static_cast<ULONG>(storage.size()), FileRenameInformation);
+      file, &io, info, static_cast<ULONG>(storage.size()), kFileRenameInformation);
   if (status < 0) {
     std::ostringstream message;
     message << "Renomear arquivo relativo ao diretório falhou (NTSTATUS 0x"
