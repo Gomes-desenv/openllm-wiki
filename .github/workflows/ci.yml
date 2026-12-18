@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test-and-package:
-    name: Testes e VSIX
+    name: Testes e build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,16 +38,6 @@ jobs:
 
       - name: Build de produção
         run: npm run build:production
-
-      - name: Empacotar VSIX
-        run: npx vsce package --no-dependencies
-
-      - name: Guardar o VSIX como artefato
-        uses: actions/upload-artifact@v4
-        with:
-          name: openllm-wiki-vsix
-          path: openllm-wiki-*.vsix
-          if-no-files-found: error
 
   integration:
     name: Integracao no VS Code ${{ matrix.vscode-version }}
@@ -91,6 +81,52 @@ jobs:
         run: xvfb-run -a npm run test:integration
         env:
           OPENLLM_VSCODE_EXE: /usr/share/code/code
+
+  cross-platform-tests:
+    name: Testes em ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+
+      - name: Checar tipos do projeto
+        run: npm run typecheck
+
+      - name: Checar tipos dos testes
+        run: npm run test:types
+
+      - name: Testes unitários e de contrato
+        run: npm test
+
+      - name: Build de produção
+        run: npm run build:production
+
+      - name: Empacotar VSIX nativo da plataforma
+        shell: bash
+        run: |
+          target="$(node -p 'process.platform + "-" + process.arch')"
+          npx vsce package --no-dependencies --target "$target"
+
+      - name: Guardar VSIX nativo como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: openllm-wiki-vsix-${{ matrix.os }}
+          path: openllm-wiki-*.vsix
+          if-no-files-found: error
 
   visual-qa:
     name: Preview visual e responsivo

@@ -339,14 +339,16 @@
     }
   },
   "scripts": {
-    "build": "node esbuild.js",
-    "build:production": "node esbuild.js --production",
-    "watch": "node esbuild.js --watch",
+    "build": "node esbuild.js && node-gyp rebuild",
+    "build:production": "node esbuild.js --production && node-gyp rebuild",
+    "build:native": "node-gyp rebuild",
+    "watch": "node-gyp rebuild && node esbuild.js --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node test/run.mjs",
+    "test": "node-gyp rebuild && node test/run.mjs",
+    "pretest:integration": "node-gyp rebuild",
     "test:integration": "node integration/run.mjs",
     "test:types": "tsc -p test/tsconfig.test.json --noEmit",
-    "package": "node esbuild.js --production && vsce package --no-dependencies --baseContentUrl https://github.com/Gomes-desenv/openllm-wiki/blob/HEAD --baseImagesUrl https://github.com/Gomes-desenv/openllm-wiki/raw/HEAD"
+    "package": "npm run build:production && node scripts/package-vsix.mjs"
   },
   "dependencies": {
     "d3-force": "^3.0.0",
@@ -360,6 +362,8 @@
     "@types/vscode": "1.95.0",
     "@vscode/vsce": "^3.2.0",
     "esbuild": "^0.24.0",
+    "node-addon-api": "^8.9.2",
+    "node-gyp": "^13.2.0",
     "typescript": "^5.7.0"
   }
 }

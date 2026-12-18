@@ -23,7 +23,7 @@ export async function run(): Promise<void> {
     }
     await fs.writeFile(path.join(stage, 'wiki', 'overview.md'), '# Proposta editada\n');
     const scan = await scanFolder(workspace, { excludeAbsPath: kb });
-    await saveProposalRecord(stage, {
+    await saveProposalRecord(kb, stage, {
       version: 1,
       id: '0123456789abcdef',
       queueItemId: 'fedcba9876543210',

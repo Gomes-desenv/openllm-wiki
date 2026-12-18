@@ -432,7 +432,7 @@ export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)
     const stagePage = join(stage, 'wiki', 'overview.md');
     writeFileSync(stagePage, `${readFileSync(stagePage, 'utf8')}\nEDICAO MANUAL PRESERVADA\n`);
     const proposalId = '0123456789abcdef';
-    await saveProposalRecord(stage, {
+    await saveProposalRecord(kb, stage, {
       version: 1,
       id: proposalId,
       queueItemId: 'fedcba9876543210',

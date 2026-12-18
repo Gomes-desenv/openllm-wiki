@@ -4,6 +4,8 @@ import type { ScanFile, ScanResult, SourceManifestFile, SourceManifestSkipped } 
 import { sha256Hex } from '../util/hash';
 import { isSafeRelPath, normalizeNewlines, resolveInside } from '../util/paths';
 import { sameWikiPath } from '../util/wikiLibrary';
+import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
+import { listWikiDirectory, readWikiFile, renameWikiPathNative, wikiPathKind } from '../util/nativeWikiFs';
 
 const RECORD_NAME = '.openllm-proposal.json';
 const STAGE_PREFIX = '.openllm-review-';
@@ -86,10 +88,14 @@ function validRecord(value: unknown, sourceRoot: string): value is StoredProposa
   });
 }
 
-export async function saveProposalRecord(stage: string, record: StoredProposal): Promise<void> {
+export async function saveProposalRecord(kbPath: string, stage: string, record: StoredProposal): Promise<void> {
   const temporary = path.join(stage, `${RECORD_NAME}.tmp`);
-  await fs.writeFile(temporary, JSON.stringify(record), { encoding: 'utf8', flag: 'wx' });
-  await fs.rename(temporary, path.join(stage, RECORD_NAME));
+  await assertSafeWikiPath(kbPath, stage);
+  await writeWikiFile(kbPath, temporary, JSON.stringify(record), { exclusive: true });
+  const recordPath = path.join(stage, RECORD_NAME);
+  await assertSafeWikiPath(kbPath, recordPath);
+  renameWikiPathNative(kbPath, temporary, recordPath, true);
+  await assertSafeWikiPath(kbPath, recordPath);
 }
 
 export async function loadProposalRecords(kbPath: string, sourceRoot: string): Promise<{
@@ -97,27 +103,36 @@ export async function loadProposalRecords(kbPath: string, sourceRoot: string): P
   invalidStages: string[];
   completedStages: string[];
 }> {
+  await assertSafeWikiPath(kbPath, kbPath);
   const proposals: Array<{ stage: string; record: StoredProposal }> = [];
   const invalidStages: string[] = [];
   const completedStages: string[] = [];
-  const entries = await fs.readdir(kbPath, { withFileTypes: true });
-  for (const entry of entries) {
-    if (!entry.isDirectory() || !entry.name.startsWith(STAGE_PREFIX)) continue;
-    const stage = path.join(kbPath, entry.name);
+  const entries = listWikiDirectory(kbPath, kbPath);
+  for (const name of entries) {
+    if (!name.startsWith(STAGE_PREFIX)) continue;
+    const stage = path.join(kbPath, name);
     try {
+      if (wikiPathKind(kbPath, stage) !== 'directory') continue;
       const recordPath = path.join(stage, RECORD_NAME);
+      let recordExists = true;
       try {
         await fs.lstat(recordPath);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        const finished = await fs.lstat(`${recordPath}.finished`);
-        if (!finished.isFile()) throw new Error('Registro inválido');
+        recordExists = false;
+      }
+      if (!recordExists) {
+        const finishedPath = `${recordPath}.finished`;
+        await fs.lstat(finishedPath);
+        const finished = wikiPathKind(kbPath, finishedPath);
+        if (finished !== 'file') throw new Error('Registro inválido');
         completedStages.push(stage);
         continue;
       }
-      const stat = await fs.lstat(recordPath);
-      if (!stat.isFile() || stat.size > 5_000_000) throw new Error('Registro inválido');
-      const record: unknown = JSON.parse(await fs.readFile(recordPath, 'utf8'));
+      if (wikiPathKind(kbPath, recordPath) !== 'file') throw new Error('Registro inválido');
+      const content = readWikiFile(kbPath, recordPath);
+      if (content.length > 5_000_000) throw new Error('Registro inválido');
+      const record: unknown = JSON.parse(content.toString('utf8'));
       if (!validRecord(record, sourceRoot)) throw new Error('Registro inválido');
       proposals.push({ stage, record });
     } catch {
@@ -127,6 +142,11 @@ export async function loadProposalRecords(kbPath: string, sourceRoot: string): P
   return { proposals, invalidStages, completedStages };
 }
 
-export async function retireProposalRecord(stage: string): Promise<void> {
-  await fs.rename(path.join(stage, RECORD_NAME), path.join(stage, `${RECORD_NAME}.finished`));
+export async function retireProposalRecord(kbPath: string, stage: string): Promise<void> {
+  const recordPath = path.join(stage, RECORD_NAME);
+  const finishedPath = `${recordPath}.finished`;
+  await assertSafeWikiPath(kbPath, recordPath);
+  await assertSafeWikiPath(kbPath, finishedPath);
+  renameWikiPathNative(kbPath, recordPath, finishedPath);
+  await assertSafeWikiPath(kbPath, finishedPath);
 }

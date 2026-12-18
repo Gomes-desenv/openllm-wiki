@@ -64,6 +64,7 @@ import { kbInfoFromState, isWikiFolder, readState } from './pipeline/state';
 import { cleanRelPath, isSafeRelPath, resolveInside, toPosix } from './util/paths';
 import { sameWikiPath, withoutWikiLibraryReference } from './util/wikiLibrary';
 import { isoDateTime } from './util/text';
+import { listWikiDirectory, readWikiFile, removeWikiPathNative, wikiPathKind } from './util/nativeWikiFs';
 import type { OpenLlmTreeProvider } from './tree';
 
 export const PANEL_VIEW_TYPE = 'openllm.panel';
@@ -859,7 +860,7 @@ export class OpenLlmPanel {
     const stagedKbPath = await prepareReviewWorkspace(item.kbPath);
     const revisionAtStart = this.reviewedScanRevisions.get(item.id);
     if (revisionAtStart === undefined || revisionAtStart !== this.sourceChangeRevision || !(await reviewedSourcesUnchanged(reviewedScan.files))) {
-      await fs.rm(stagedKbPath, { recursive: true, force: true });
+      removeWikiPathNative(item.kbPath, stagedKbPath, true);
       throw new Error('As fontes mudaram após a prévia. Revise as fontes novamente.');
     }
     await this.runGeneration(item.force, item.sourceRoot, reviewedScan, {
@@ -878,7 +879,7 @@ export class OpenLlmPanel {
         : this.runState.message || 'Falha ao preparar a proposta.';
       item.error = runStatus === 'cancelled' ? null : item.message;
       this.reviewQueuedByKb.delete(item.kbPath.toLowerCase());
-      await fs.rm(stagedKbPath, { recursive: true, force: true }).catch(() => undefined);
+      try { removeWikiPathNative(item.kbPath, stagedKbPath, true); } catch { /* limpeza best-effort */ }
       this.postSourceChangesState(item.sourceRoot);
       return;
     }
@@ -888,7 +889,7 @@ export class OpenLlmPanel {
       item.message = 'As fontes mudaram durante a análise. Gere uma nova proposta para evitar aplicar conteúdo desatualizado.';
       item.error = item.message;
       this.reviewQueuedByKb.delete(item.kbPath.toLowerCase());
-      await fs.rm(stagedKbPath, { recursive: true, force: true }).catch(() => undefined);
+      try { removeWikiPathNative(item.kbPath, stagedKbPath, true); } catch { /* limpeza best-effort */ }
       this.notice('warn', item.message);
       this.postSourceChangesState(item.sourceRoot);
       return;
@@ -907,7 +908,7 @@ export class OpenLlmPanel {
       reviewedSources: inventory,
     };
     try {
-      await saveProposalRecord(stagedKbPath, record);
+      await saveProposalRecord(item.kbPath, stagedKbPath, record);
     } catch (error) {
       throw new Error(`Não foi possível salvar a proposta para recuperação. Os arquivos foram mantidos em ${stagedKbPath}. ${safeErrorMessage(error)}`);
     }
@@ -1017,8 +1018,8 @@ export class OpenLlmPanel {
         }
       },
       afterCommit: async () => {
-        await retireProposalRecord(proposal.stagedKbPath);
-        await fs.rm(proposal.stagedKbPath, { recursive: true, force: true });
+        await retireProposalRecord(proposal.kbPath, proposal.stagedKbPath);
+        removeWikiPathNative(proposal.kbPath, proposal.stagedKbPath, true);
       },
     });
     if (cleanupWarning) this.notice('warn', cleanupWarning);
@@ -1080,7 +1081,7 @@ export class OpenLlmPanel {
     if (!proposal) {
       return;
     }
-    await fs.rm(proposal.stagedKbPath, { recursive: true, force: true });
+    removeWikiPathNative(proposal.kbPath, proposal.stagedKbPath, true);
     this.pendingWikiProposals.delete(proposalId);
     this.reviewQueuedByKb.delete(proposal.kbPath.toLowerCase());
     const queueItem = this.generationQueue.find((item) => item.id === proposal.queueItemId);
@@ -1479,13 +1480,14 @@ export class OpenLlmPanel {
     const root = path.join(kbPath, 'wiki');
     const snapshot = new Map<string, string>();
     const visit = async (directory: string): Promise<void> => {
-      let entries: import('node:fs').Dirent[];
-      try { entries = await fs.readdir(directory, { withFileTypes: true }); } catch { return; }
-      for (const entry of entries) {
-        const absolute = path.join(directory, entry.name);
-        if (entry.isDirectory()) await visit(absolute);
-        else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
-          try { snapshot.set(path.relative(kbPath, absolute).replace(/\\/g, '/'), await fs.readFile(absolute, 'utf8')); } catch { /* file changed during snapshot */ }
+      let entries: string[];
+      try { entries = listWikiDirectory(kbPath, directory); } catch { return; }
+      for (const name of entries) {
+        const absolute = path.join(directory, name);
+        const kind = wikiPathKind(kbPath, absolute);
+        if (kind === 'directory') await visit(absolute);
+        else if (kind === 'file' && name.toLowerCase().endsWith('.md')) {
+          try { snapshot.set(path.relative(kbPath, absolute).replace(/\\/g, '/'), readWikiFile(kbPath, absolute, 'utf8')); } catch { /* file changed during snapshot */ }
         }
       }
     };

@@ -19,6 +19,8 @@ import { isoDate, isoDateTime } from '../util/text';
 import { appendLogEntry, labelsFor } from './writer';
 import { buildWikiGraph, extractWikilinks, type ParsedPage } from './graph';
 import { readState } from './state';
+import { assertSafeManagedWiki, assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
+import { makeWikiDirectory } from '../util/nativeWikiFs';
 
 /** Tipos considerados páginas de conteúdo para a regra de órfãos. */
 export const CONTENT_TYPES: ReadonlySet<PageType> = new Set<PageType>([
@@ -124,6 +126,8 @@ function ref(page: { meta: { path: string; title: string } }): LintPageRef {
  */
 export async function runLint(kbPath: string, now: Date | string = new Date()): Promise<LintReport> {
   const kbAbs = path.resolve(kbPath);
+  await fs.mkdir(kbAbs, { recursive: true });
+  await assertSafeManagedWiki(kbAbs);
   const date = isoDate(now);
   const generatedAt = isoDateTime(now);
   const state = await readState(kbAbs);
@@ -257,8 +261,11 @@ export async function runLint(kbPath: string, now: Date | string = new Date()): 
   lines.push('');
 
   const reportAbs = path.join(kbAbs, '.openllm', 'lint.md');
-  await fs.mkdir(path.dirname(reportAbs), { recursive: true });
-  await fs.writeFile(reportAbs, `${lines.join('\n')}\n`, 'utf8');
+  await assertSafeManagedWiki(kbAbs);
+  await assertSafeWikiPath(kbAbs, reportAbs);
+  makeWikiDirectory(kbAbs, path.dirname(reportAbs), true);
+  await assertSafeWikiPath(kbAbs, reportAbs);
+  await writeWikiFile(kbAbs, reportAbs, `${lines.join('\n')}\n`);
 
   const logBullets = [
     `${texts.pages}: ${pageCount} · ${texts.links}: ${linkCount}`,

@@ -12,6 +12,8 @@ import { cleanRelPath, isSafeRelPath, toPosix } from '../util/paths';
 import { normalizeTitle, slugify } from '../util/slug';
 import { firstParagraph, isoDate, truncateText } from '../util/text';
 import { countWords } from '../util/text';
+import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
+import { listWikiDirectory, makeWikiDirectory, readWikiFile, wikiPathKind } from '../util/nativeWikiFs';
 
 const PAGE_TYPES: ReadonlySet<string> = new Set([
   'overview', 'source', 'entity', 'concept', 'synthesis', 'query', 'index', 'log', 'other',
@@ -172,19 +174,21 @@ export interface ParsedPage {
   body: string;
 }
 
-async function listMdFiles(dirAbs: string, prefix = ''): Promise<string[]> {
-  let entries;
+async function listMdFiles(root: string, dirAbs: string, prefix = ''): Promise<string[]> {
   try {
-    entries = await fs.readdir(dirAbs, { withFileTypes: true });
-  } catch {
-    return [];
+    await fs.lstat(dirAbs);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
   }
   const files: string[] = [];
-  for (const entry of entries) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      files.push(...(await listMdFiles(path.join(dirAbs, entry.name), rel)));
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+  for (const name of listWikiDirectory(root, dirAbs)) {
+    const rel = prefix ? `${prefix}/${name}` : name;
+    const absolute = path.join(dirAbs, name);
+    const kind = wikiPathKind(root, absolute);
+    if (kind === 'directory') {
+      files.push(...(await listMdFiles(root, absolute, rel)));
+    } else if (kind === 'file' && name.toLowerCase().endsWith('.md')) {
       files.push(rel);
     }
   }
@@ -195,13 +199,13 @@ async function listMdFiles(dirAbs: string, prefix = ''): Promise<string[]> {
 export async function loadPages(kbPath: string): Promise<ParsedPage[]> {
   const kbAbs = path.resolve(kbPath);
   const wikiDir = path.join(kbAbs, 'wiki');
-  const relFiles = (await listMdFiles(wikiDir)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const relFiles = (await listMdFiles(kbAbs, wikiDir)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const pages: ParsedPage[] = [];
   for (const rel of relFiles) {
     const abs = path.join(wikiDir, rel);
     let content: string;
     try {
-      content = await fs.readFile(abs, 'utf8');
+      content = readWikiFile(kbAbs, abs, 'utf8');
     } catch {
       continue;
     }
@@ -450,8 +454,11 @@ export async function buildWikiGraph(kbPath: string, now: Date | string = new Da
 export async function persistGraph(kbPath: string, graph: GraphData): Promise<void> {
   const kbAbs = path.resolve(kbPath);
   const fileAbs = path.join(kbAbs, '.openllm', 'graph.json');
-  await fs.mkdir(path.dirname(fileAbs), { recursive: true });
-  await fs.writeFile(fileAbs, `${JSON.stringify(graph, null, 2)}\n`, 'utf8');
+  await fs.mkdir(kbAbs, { recursive: true });
+  await assertSafeWikiPath(kbAbs, fileAbs);
+  makeWikiDirectory(kbAbs, path.dirname(fileAbs), true);
+  await assertSafeWikiPath(kbAbs, fileAbs);
+  await writeWikiFile(kbAbs, fileAbs, `${JSON.stringify(graph, null, 2)}\n`);
 }
 
 /** Recalcula o grafo e grava `.openllm/graph.json`. */

@@ -7,6 +7,8 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { NormalizedBatchDigest, SynthesisResult } from '../types';
 import { sha256Hex } from '../util/hash';
+import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
+import { listWikiDirectory, makeWikiDirectory, readWikiFile } from '../util/nativeWikiFs';
 
 export type CacheKind = 'batches' | 'synthesis';
 
@@ -70,9 +72,9 @@ function cacheFilePath(kbPath: string, kind: CacheKind, key: string): string {
   return path.join(kbPath, '.openllm', 'cache', kind, `${key}.json`);
 }
 
-async function readJson<T>(fileAbs: string): Promise<T | null> {
+async function readJson<T>(kbPath: string, fileAbs: string): Promise<T | null> {
   try {
-    const text = await fs.readFile(fileAbs, 'utf8');
+    const text = readWikiFile(kbPath, fileAbs, 'utf8');
     return JSON.parse(text) as T;
   } catch {
     return null;
@@ -87,7 +89,14 @@ export async function readCache<T>(kbPath: string, kind: CacheKind, key: string)
   } catch {
     return null;
   }
-  const envelope = await readJson<CacheEnvelope<T>>(fileAbs);
+  try {
+    await fs.lstat(path.resolve(kbPath));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  await assertSafeWikiPath(kbPath, fileAbs);
+  const envelope = await readJson<CacheEnvelope<T>>(kbPath, fileAbs);
   if (!envelope || envelope.version !== 1 || envelope.kind !== kind || envelope.key !== key) {
     return null;
   }
@@ -101,7 +110,10 @@ export async function readCache<T>(kbPath: string, kind: CacheKind, key: string)
 export async function writeCache<T>(kbPath: string, kind: CacheKind, key: string, value: T): Promise<void> {
   const fileAbs = cacheFilePath(kbPath, kind, key);
   const dir = path.dirname(fileAbs);
-  await fs.mkdir(dir, { recursive: true });
+  await fs.mkdir(kbPath, { recursive: true });
+  await assertSafeWikiPath(kbPath, fileAbs);
+  makeWikiDirectory(kbPath, dir, true);
+  await assertSafeWikiPath(kbPath, fileAbs);
   const envelope: CacheEnvelope<T> = {
     version: 1,
     kind,
@@ -109,9 +121,8 @@ export async function writeCache<T>(kbPath: string, kind: CacheKind, key: string
     createdAt: new Date().toISOString(),
     value,
   };
-  const temp = `${fileAbs}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(temp, `${JSON.stringify(envelope)}\n`, 'utf8');
-  await fs.rename(temp, fileAbs);
+  await writeWikiFile(kbPath, fileAbs, `${JSON.stringify(envelope)}\n`);
+  await assertSafeWikiPath(kbPath, fileAbs);
 }
 
 /** Lê o digest normalizado de um lote do cache, validando a forma mínima. */
@@ -160,7 +171,14 @@ export function isValidSynthesis(value: unknown): value is SynthesisResult {
 /** Lista as chaves de cache existentes (para diagnóstico e testes). */
 export async function listCacheKeys(kbPath: string, kind: CacheKind): Promise<string[]> {
   try {
-    const entries = await fs.readdir(path.join(kbPath, '.openllm', 'cache', kind));
+    await fs.lstat(path.resolve(kbPath));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  await assertSafeWikiPath(kbPath, path.join(kbPath, '.openllm', 'cache', kind));
+  try {
+    const entries = listWikiDirectory(kbPath, path.join(kbPath, '.openllm', 'cache', kind));
     return entries.filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5)).sort();
   } catch {
     return [];

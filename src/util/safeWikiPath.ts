@@ -1,6 +1,7 @@
-import { constants, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { isInside } from './paths';
+import { writeWikiFileNative } from './nativeWikiFs';
 
 export const MANAGED_WIKI_ARTIFACTS = ['wiki', 'raw', '.openllm', 'schema.md', 'purpose.md'];
 
@@ -25,6 +26,12 @@ async function assertNoSymlinkTree(filePath: string): Promise<void> {
 }
 
 export async function assertSafeManagedWiki(root: string): Promise<void> {
+  try {
+    await fs.lstat(path.resolve(root));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
   for (const name of MANAGED_WIKI_ARTIFACTS) {
     const target = path.join(root, name);
     await assertSafeWikiPath(root, target);
@@ -64,8 +71,13 @@ export async function assertSafeWikiPath(root: string, destination: string): Pro
   }
 }
 
-/** Usa O_NOFOLLOW onde disponível; a validação de diretórios continua necessária. */
-export async function writeWikiFile(filePath: string, content: string): Promise<void> {
-  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0);
-  await fs.writeFile(filePath, content, { encoding: 'utf8', flag: flags });
+/** Valida o caminho e a identidade do handle antes de gravar sem seguir links. */
+export async function writeWikiFile(
+  root: string,
+  filePath: string,
+  content: string,
+  options: { exclusive?: boolean } = {}
+): Promise<void> {
+  await assertSafeWikiPath(root, filePath);
+  writeWikiFileNative(root, filePath, content, options.exclusive ?? false);
 }

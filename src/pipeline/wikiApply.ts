@@ -1,7 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import { assertSafeWikiPath, MANAGED_WIKI_ARTIFACTS } from '../util/safeWikiPath';
+import { assertSafeWikiPath, MANAGED_WIKI_ARTIFACTS, writeWikiFile } from '../util/safeWikiPath';
+import {
+  copyWikiPathNative,
+  listWikiDirectory,
+  makeWikiDirectory,
+  readWikiFile,
+  removeWikiPathNative,
+  renameWikiPathNative,
+  wikiPathKind,
+} from '../util/nativeWikiFs';
 
 const MANAGED_ARTIFACTS = MANAGED_WIKI_ARTIFACTS;
 const TRANSACTION_PREFIX = '.openllm-apply-';
@@ -9,30 +18,22 @@ const JOURNAL = 'transaction.json';
 const COMMIT = 'committed';
 const RECOVERY_LOCK = '.recovery-in-progress';
 
-async function rejectManagedSymlink(source: string): Promise<boolean> {
-  if ((await fs.lstat(source)).isSymbolicLink()) {
-    throw new Error(`Link simbólico não permitido em artefato gerenciado da wiki: ${source}`);
-  }
-  return true;
-}
-
 export async function prepareReviewWorkspace(kbPath: string): Promise<string> {
   await assertSafeWikiPath(kbPath, kbPath);
-  const entries = await fs.readdir(kbPath);
-  const stage = await fs.mkdtemp(path.join(kbPath, '.openllm-review-'));
+  const entries = listWikiDirectory(kbPath, kbPath);
+  const stage = path.join(kbPath, `.openllm-review-${randomBytes(12).toString('hex')}`);
+  makeWikiDirectory(kbPath, stage, false);
   try {
     for (const entry of entries) {
       if (entry.startsWith('.openllm-review-') || entry.startsWith('.openllm-apply-') || entry.startsWith('.openllm-recovered-')) continue;
       const managed = MANAGED_ARTIFACTS.includes(process.platform === 'win32' ? entry.toLowerCase() : entry);
-      await fs.cp(path.join(kbPath, entry), path.join(stage, entry), {
-        recursive: true,
-        filter: managed ? rejectManagedSymlink : undefined,
-      });
+      if (managed) copyWikiPathNative(kbPath, path.join(kbPath, entry), kbPath, path.join(stage, entry));
+      else await fs.cp(path.join(kbPath, entry), path.join(stage, entry), { recursive: true });
     }
     return stage;
   } catch (error) {
     try {
-      await fs.rm(stage, { recursive: true, force: true });
+      removeWikiPathNative(kbPath, stage, true);
     } catch (cleanupError) {
       throw new AggregateError([error, cleanupError], `Falha ao preparar a proposta e limpar ${stage}.`);
     }
@@ -82,19 +83,18 @@ async function hashPath(hash: ReturnType<typeof createHash>, root: string, relat
     hash.update(`missing\0${relative}\0`);
     return;
   }
-  const stat = await fs.lstat(absolute);
-  if (stat.isSymbolicLink()) {
-    hash.update(`link\0${relative}\0${await fs.readlink(absolute)}\0`);
-  } else if (stat.isDirectory()) {
+  const kind = wikiPathKind(root, absolute);
+  if (kind === 'link') {
+    throw new Error(`Link simbólico não permitido em artefato gerenciado da wiki: ${absolute}`);
+  } else if (kind === 'directory') {
     hash.update(`directory\0${relative}\0`);
-    for (const entry of (await fs.readdir(absolute)).sort()) {
+    for (const entry of listWikiDirectory(root, absolute)) {
       await hashPath(hash, root, path.join(relative, entry));
     }
-  } else if (stat.isFile()) {
-    hash.update(`file\0${relative}\0${stat.size}\0`);
-    hash.update(await fs.readFile(absolute));
   } else {
-    throw new Error(`O artefato gerenciado não é um arquivo ou pasta: ${absolute}`);
+    const content = readWikiFile(root, absolute);
+    hash.update(`file\0${relative}\0${content.length}\0`);
+    hash.update(content);
   }
 }
 
@@ -133,11 +133,11 @@ function processStillRunning(pid: number): boolean {
   }
 }
 
-async function readTransaction(transaction: string): Promise<TransactionRecord> {
+async function readTransaction(kbPath: string, transaction: string): Promise<TransactionRecord> {
   const journal = path.join(transaction, JOURNAL);
-  const stat = await fs.lstat(journal);
-  if (!stat.isFile() || stat.size > 100_000) throw new Error('Registro de aplicação inválido.');
-  const value: unknown = JSON.parse(await fs.readFile(journal, 'utf8'));
+  const content = readWikiFile(kbPath, journal);
+  if (content.length > 100_000) throw new Error('Registro de aplicação inválido.');
+  const value: unknown = JSON.parse(content.toString('utf8'));
   if (!validTransaction(value)) throw new Error('Registro de aplicação inválido.');
   return value;
 }
@@ -145,63 +145,54 @@ async function readTransaction(transaction: string): Promise<TransactionRecord> 
 async function preserveTransaction(kbPath: string, transaction: string): Promise<string> {
   const saved = path.join(kbPath, `.openllm-recovered-${randomBytes(8).toString('hex')}`);
   if (await exists(saved)) throw new Error('O destino para preservar a recuperação já existe.');
-  await fs.rename(transaction, saved);
+  renameWikiPathNative(kbPath, transaction, saved);
   return saved;
 }
 
-async function restoreBackup(backup: string, target: string): Promise<void> {
-  const stat = await fs.lstat(backup);
-  if (stat.isDirectory()) {
-    await fs.mkdir(target);
-    for (const name of await fs.readdir(backup)) {
-      await fs.cp(path.join(backup, name), path.join(target, name), {
-        recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true,
-      });
-    }
-  } else if (stat.isFile()) {
-    await fs.copyFile(backup, target, constants.COPYFILE_EXCL);
-  } else if (stat.isSymbolicLink()) {
-    await fs.symlink(await fs.readlink(backup), target);
-  } else {
-    throw new Error(`Cópia de segurança inválida: ${backup}`);
-  }
+async function restoreBackup(kbPath: string, backup: string, target: string): Promise<void> {
+  copyWikiPathNative(kbPath, backup, kbPath, target);
 }
 
 /** Reverte uma troca interrompida sem sobrescrever arquivos que mudaram depois dela. */
 export async function recoverInterruptedWikiApply(kbPath: string): Promise<string[]> {
   if (!(await exists(kbPath))) return [];
+  await assertSafeWikiPath(kbPath, kbPath);
   const notices: string[] = [];
-  for (const entry of await fs.readdir(kbPath, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !entry.name.startsWith(TRANSACTION_PREFIX)) continue;
-    const transaction = path.join(kbPath, entry.name);
+  for (const name of listWikiDirectory(kbPath, kbPath)) {
+    if (!name.startsWith(TRANSACTION_PREFIX)) continue;
+    const transaction = path.join(kbPath, name);
+    if (wikiPathKind(kbPath, transaction) !== 'directory') continue;
     const recoveryLock = path.join(transaction, RECOVERY_LOCK);
     let locked = false;
     try {
-      const record = await readTransaction(transaction);
+      const record = await readTransaction(kbPath, transaction);
       if (processStillRunning(record.ownerPid)) {
         throw new Error('A aplicação ainda pode estar em andamento em outro processo.');
       }
       try {
-        await fs.mkdir(recoveryLock);
+        makeWikiDirectory(kbPath, recoveryLock, false);
         locked = true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        if (await exists(recoveryLock)) {
           throw new Error('Outra recuperação está em andamento ou foi interrompida.');
         }
         throw error;
       }
       const commitPath = path.join(transaction, COMMIT);
       if (await exists(commitPath)) {
-        if (await fs.readFile(commitPath, 'utf8') !== 'committed\n') throw new Error('Registro de conclusão inválido.');
+        if (wikiPathKind(kbPath, commitPath) !== 'file' ||
+            readWikiFile(kbPath, commitPath, 'utf8') !== 'committed\n') {
+          throw new Error('Registro de conclusão inválido.');
+        }
         if (record.stageName) {
           const stage = path.join(kbPath, record.stageName);
           if (await exists(stage)) {
-            if (!(await fs.lstat(stage)).isDirectory()) throw new Error('A pasta da proposta não é válida.');
+            if (wikiPathKind(kbPath, stage) !== 'directory') throw new Error('A pasta da proposta não é válida.');
             const proposal = path.join(stage, '.openllm-proposal.json');
             if (await exists(proposal)) {
               const finished = `${proposal}.finished`;
               if (await exists(finished)) throw new Error('O registro concluído da proposta já existe.');
-              await fs.rename(proposal, finished);
+              renameWikiPathNative(kbPath, proposal, finished);
             }
             notices.push(`Uma aplicação concluída antes da interrupção foi reconhecida. A cópia da proposta permanece em ${stage}.`);
           }
@@ -239,20 +230,20 @@ export async function recoverInterruptedWikiApply(kbPath: string): Promise<strin
           throw new Error(`O artefato ${item.name} foi alterado.`);
         }
       }
-      await fs.mkdir(displaced, { recursive: true });
+      makeWikiDirectory(kbPath, displaced, true);
       for (const item of record.entries) {
         const target = path.join(kbPath, item.name);
         const backup = path.join(backups, item.name);
         if (!(await exists(backup)) && item.originalHash !== null) continue;
         if (await exists(target)) {
           const saved = path.join(displaced, item.name);
-          await fs.rename(target, saved);
+          renameWikiPathNative(kbPath, target, saved);
           if (await artifactHash(displaced, item.name) !== item.preparedHash) {
-            if (!(await exists(target))) await fs.rename(saved, target);
+            if (!(await exists(target))) renameWikiPathNative(kbPath, saved, target);
             throw new Error(`O artefato ${item.name} mudou durante a recuperação.`);
           }
         }
-        if (item.originalHash !== null) await restoreBackup(backup, target);
+        if (item.originalHash !== null) await restoreBackup(kbPath, backup, target);
       }
       const saved = await preserveTransaction(kbPath, transaction);
       notices.push(`Uma aplicação interrompida foi desfeita. A wiki anterior e a proposta foram preservadas; cópias em ${saved}.`);
@@ -260,7 +251,7 @@ export async function recoverInterruptedWikiApply(kbPath: string): Promise<strin
       const detail = error instanceof Error ? error.message : String(error);
       if (locked) {
         try {
-          await fs.rmdir(recoveryLock);
+          removeWikiPathNative(kbPath, recoveryLock);
         } catch (unlockError) {
           throw new AggregateError([error, unlockError], `Falha na recuperação e ao liberar ${recoveryLock}. Preserve os arquivos para revisão manual.`);
         }
@@ -278,14 +269,17 @@ export async function applyManagedWikiArtifacts(
 ): Promise<string | undefined> {
   await assertSafeWikiPath(fromKbPath, fromKbPath);
   await assertSafeWikiPath(toKbPath, toKbPath);
-  const rename = options.rename ?? fs.rename;
-  const pending = (await fs.readdir(toKbPath)).find((name) => name.startsWith(TRANSACTION_PREFIX));
+  const rename = options.rename ?? ((source: string, destination: string) => {
+    renameWikiPathNative(toKbPath, source, destination);
+    return Promise.resolve();
+  });
+  const pending = listWikiDirectory(toKbPath, toKbPath).find((name) => name.startsWith(TRANSACTION_PREFIX));
   if (pending) throw new Error(`Há uma aplicação anterior para revisar em ${path.join(toKbPath, pending)}.`);
   const transaction = path.join(toKbPath, `${TRANSACTION_PREFIX}transaction`);
   try {
-    await fs.mkdir(transaction);
+    makeWikiDirectory(toKbPath, transaction, false);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+    if (await exists(transaction)) {
       throw new Error(`Há uma aplicação anterior para revisar em ${transaction}.`);
     }
     throw error;
@@ -295,15 +289,10 @@ export async function applyManagedWikiArtifacts(
   const entries: ApplyEntry[] = [];
   let preserveBackups = false;
   try {
-    await fs.mkdir(prepared);
-    await fs.mkdir(backups);
+    makeWikiDirectory(toKbPath, prepared, false);
+    makeWikiDirectory(toKbPath, backups, false);
     for (const rel of MANAGED_ARTIFACTS) {
-      await fs.cp(path.join(fromKbPath, rel), path.join(prepared, rel), {
-        recursive: true,
-        errorOnExist: true,
-        force: false,
-        filter: rejectManagedSymlink,
-      });
+      copyWikiPathNative(fromKbPath, path.join(fromKbPath, rel), toKbPath, path.join(prepared, rel));
     }
     const stage = path.relative(toKbPath, fromKbPath);
     const record: TransactionRecord = {
@@ -324,8 +313,8 @@ export async function applyManagedWikiArtifacts(
       const current = await exists(path.join(toKbPath, item.name)) ? await artifactHash(toKbPath, item.name) : null;
       if (current !== item.originalHash) throw new Error('A wiki mudou durante a preparação. A aplicação foi bloqueada.');
     }
-    await fs.writeFile(path.join(transaction, `${JOURNAL}.tmp`), JSON.stringify(record), { encoding: 'utf8', flag: 'wx' });
-    await fs.rename(path.join(transaction, `${JOURNAL}.tmp`), path.join(transaction, JOURNAL));
+    await writeWikiFile(toKbPath, path.join(transaction, `${JOURNAL}.tmp`), JSON.stringify(record), { exclusive: true });
+    renameWikiPathNative(toKbPath, path.join(transaction, `${JOURNAL}.tmp`), path.join(transaction, JOURNAL));
 
     try {
       for (const rel of MANAGED_ARTIFACTS) {
@@ -343,14 +332,14 @@ export async function applyManagedWikiArtifacts(
         await rename(path.join(prepared, rel), entry.target);
         entry.installed = true;
       }
-      await fs.writeFile(path.join(transaction, `${COMMIT}.tmp`), 'committed\n', { encoding: 'utf8', flag: 'wx' });
-      await fs.rename(path.join(transaction, `${COMMIT}.tmp`), path.join(transaction, COMMIT));
+      await writeWikiFile(toKbPath, path.join(transaction, `${COMMIT}.tmp`), 'committed\n', { exclusive: true });
+      renameWikiPathNative(toKbPath, path.join(transaction, `${COMMIT}.tmp`), path.join(transaction, COMMIT));
     } catch (error) {
       const failures: unknown[] = [];
       for (const entry of entries.reverse()) {
         if (entry.installed) {
           try {
-            await fs.rm(entry.target, { recursive: true, force: true });
+            removeWikiPathNative(toKbPath, entry.target, true);
           } catch (rollbackError) {
             failures.push(rollbackError);
           }
@@ -372,7 +361,7 @@ export async function applyManagedWikiArtifacts(
   } catch (error) {
     if (!preserveBackups) {
       try {
-        await fs.rm(transaction, { recursive: true, force: true });
+        removeWikiPathNative(toKbPath, transaction, true);
       } catch (cleanupError) {
         throw new AggregateError([error, cleanupError], `Falha ao aplicar a wiki e limpar ${transaction}.`);
       }
@@ -387,7 +376,7 @@ export async function applyManagedWikiArtifacts(
     return `Proposta aplicada, mas a finalização foi interrompida. Cópias preservadas em ${transaction}. ${detail}`;
   }
   try {
-    await fs.rm(transaction, { recursive: true, force: true });
+    removeWikiPathNative(toKbPath, transaction, true);
     return undefined;
   } catch {
     return `Proposta aplicada, mas não foi possível limpar as cópias de segurança em ${transaction}.`;
