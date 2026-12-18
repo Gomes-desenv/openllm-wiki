@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hasScannableSourcesInScope, preservesIncrementalInventory, reviewedSourcesUnchanged, selectReviewedSources, validateReviewedSources } from '../../src/pipeline/sourceReview';
+import { hasAmbiguousSourcePaths, hasScannableSourcesInScope, reviewedSourcesUnchanged, selectReviewedSources, validateReviewedSources } from '../../src/pipeline/sourceReview';
 import { reviewWikiSemantics } from '../../src/pipeline/semanticReview';
 import { FakeLlmProvider } from '../helpers/fake-provider';
 import type { ScanResult } from '../../src/types';
@@ -22,12 +22,10 @@ test('source review filters selections and rejects empty, unknown, or mismatched
   assert.throws(() => selectReviewedSources(scan, []), /pelo menos uma fonte/);
   assert.throws(() => selectReviewedSources(scan, ['missing.md']), /não pertence/);
   assert.throws(() => validateReviewedSources(reviewed, join(root, 'other')), /outra pasta/);
-  assert.equal(preservesIncrementalInventory(scan, reviewed, ['a.md', 'b.md']), false);
-  const all = selectReviewedSources(scan, ['a.md', 'b.md']);
-  assert.equal(preservesIncrementalInventory(scan, all, ['a.md', 'b.md']), true);
-  assert.equal(preservesIncrementalInventory(scan, all, ['a.md', 'missing.md']), false);
   assert.equal(hasScannableSourcesInScope(scan, new Set(['./A.MD'])), true);
   assert.equal(hasScannableSourcesInScope(scan, new Set(['deleted.md'])), false);
+  assert.equal(hasAmbiguousSourcePaths(['docs/a.md', 'docs\\a.md']), false);
+  assert.equal(hasAmbiguousSourcePaths(['docs/a.md', 'docs/A.md']), true);
 });
 
 test('reviewed sources detect a second edit or deletion before application', async (t) => {

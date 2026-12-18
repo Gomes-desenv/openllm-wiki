@@ -12,7 +12,8 @@
 
 - Revisão de saúde com candidatos semânticos para lacunas de cobertura, possíveis contradições e alegações possivelmente desatualizadas, sempre com referências e confirmação humana.
 - Prévia das mudanças detectadas nas fontes, com opções para aplicar, editar ou rejeitar uma proposta de atualização; propostas pendentes podem ser recuperadas após reiniciar o VS Code.
-- Fontes alteradas e fontes até duas conexões no grafo são sinalizadas na revisão incremental, mantendo o inventário completo selecionado para preservar a wiki.
+- Revisão incremental limitada a fontes alteradas e fontes a até duas conexões no grafo; permite desmarcar fontes e preserva páginas, retratos e remoções pendentes fora do escopo.
+- Visão geral, temas e páginas compartilhadas permanecem intactos durante a atualização parcial; use uma reanálise completa para reconstruí-los.
 - Classificação explícita pelo sufixo final; teste cobre `Xxx.py.md` como Markdown.
 
 ### Corrigido

@@ -48,3 +48,68 @@ jobs:
           name: openllm-wiki-vsix
           path: openllm-wiki-*.vsix
           if-no-files-found: error
+
+  integration:
+    name: Integracao no VS Code ${{ matrix.vscode-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        vscode-version: [stable, '1.95.0']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar VS Code e Xvfb
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          if [[ "${{ matrix.vscode-version }}" == "stable" ]]; then
+            sudo apt-get install -y wget gpg
+            wget -qO- https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor > microsoft.gpg
+            sudo install -D -o root -g root -m 644 microsoft.gpg /usr/share/keyrings/microsoft.gpg
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/code stable main" | sudo tee /etc/apt/sources.list.d/vscode.list
+            sudo apt-get update
+            sudo apt-get install -y code
+          else
+            curl -fsSL "https://update.code.visualstudio.com/${{ matrix.vscode-version }}/linux-deb-x64/stable" -o vscode.deb
+            sudo apt-get install -y ./vscode.deb
+          fi
+
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+
+      - name: Executar integracao no Extension Host
+        run: xvfb-run -a npm run test:integration
+        env:
+          OPENLLM_VSCODE_EXE: /usr/share/code/code
+
+  visual-qa:
+    name: Preview visual e responsivo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar Playwright
+        run: python -m pip install --disable-pip-version-check playwright==1.66.0
+
+      - name: Instalar Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Verificar a interface em varios tamanhos
+        run: python scripts/preview/verify.py

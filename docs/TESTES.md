@@ -1,10 +1,10 @@
-# Runbook de testes — OpenLLM Wiki
+# Runbook de testes — OpenLLM Wiki 0.3.0
 
 > **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
-Este documento descreve a infraestrutura de testes da extensão **OpenLLM Wiki**
-(`cerebro-studio.openllm-wiki`), entregue pela QA na Fase 1 e usada na Fase 2 para
-validar `src/` de verdade.
+Este documento descreve os comandos e resultados de validação da versão **OpenLLM Wiki
+0.3.0** (`cerebro-studio.openllm-wiki`). A suíte automática usa provedores falsos e
+servidores locais; não envia conteúdo a provedores de IA nem consome créditos.
 
 - Plano de testes, matriz de casos (`SC`, `DM`, `RW`, `PR`, `JS`, `NR`, `MG`, `WR`,
   `GR`, `IN`, `CN`, `ER`, `LT`, `RT`, `PV`, `LM`, `ING`, `PT`, `TR`, `VS`, `E2E`,
@@ -12,8 +12,10 @@ validar `src/` de verdade.
 - Especificação vinculante: `docs/ARQUITETURA.md`.
 - Fixtures e helpers: `test/`. Entrada executada pelo VS Code: `integration/index.ts`.
 
-Nada aqui instala pacotes: usamos o runner nativo do Node (`node --test`), o
-`esbuild` e o `typescript` já presentes em `node_modules`.
+Os testes de código usam o runner nativo do Node (`node --test`), `esbuild` e
+`typescript`. A verificação visual usa Playwright/Python, instalada separadamente.
+O workflow de CI executa os testes unitários, integração no VS Code estável e mínimo,
+e verificação visual em Chromium.
 
 ---
 
@@ -21,21 +23,27 @@ Nada aqui instala pacotes: usamos o runner nativo do Node (`node --test`), o
 
 | Item | Neste ambiente |
 | --- | --- |
-| Node / npm | `C:/Users/User/tools/node-v26.15.0-win-x64/node.exe` e `npm.cmd` (não estão no `PATH`) |
-| VS Code real | `C:/Users/User/AppData/Local/Programs/Microsoft VS Code/Code.exe` (1.151.0 x64; a Fase 1 começou na 1.149.0 e o VS Code se atualizou em 17/12/2026) |
-| Pacotes extras | **nenhum** no projeto Node (sem mocha, sem `@vscode/test-electron`). O harness visual em `scripts/preview/` usa Python + Playwright, fora do Node |
+| Node / npm | Node 24 no CI; Node 26.15.0 no ambiente local de validação |
+| VS Code real | 1.151.0 x64 e 1.95.0 isolado no ambiente local; CI testa a versão estável e a mínima |
+| Verificação visual | Python 3.12 + Playwright 1.66.0 + Chromium no CI |
 
 Nos comandos abaixo, `node` significa o caminho completo acima quando o Node não
 estiver no `PATH`:
 
-```powershell
-$node = "C:/Users/User/tools/node-v26.15.0-win-x64/node.exe"
-Set-Location "C:/Users/User/OpenBot/Shared/openllm-wiki"
-
-& $node test/run.mjs                                            # unitários + smoke
-& $node node_modules/typescript/bin/tsc -p test/tsconfig.test.json --noEmit
-& $node integration/run.mjs                                     # integração no VS Code real (Fase 2)
+```sh
+npm test
+npm run typecheck
+npm run test:types
+npm run test:integration
+npm run build:production
+npm run package
+python scripts/preview/verify.py
 ```
+
+**Evidência local da 0.3.0:** 63/63 testes unitários; 35/35 testes de integração
+tanto no VS Code 1.151.0 quanto no 1.95.0 isolado; e 153/153 critérios da prévia
+visual passaram. Esses números são aprovação de casos executados, não cobertura
+percentual de código. O projeto não configura medidor de cobertura.
 
 O `.gitignore` ignora `out-test/`; `test/` e `integration/` estão no
 `.vscodeignore`, então nada disso vai para o VSIX.
@@ -305,15 +313,13 @@ Os IDs remetem à matriz de `docs/PLANO-QA.md`.
 - **Não usa mocha nem `@vscode/test-electron`**: o runner é `integration/harness.ts`
   (sequencial, timeout por teste, resultado JSON). Não há retries por teste nem
   cobertura; `before/after` são feitos por um teste comum da própria suíte.
-- Só roda no VS Code instalado (1.151.0 neste ambiente), não na versão mínima
-  declarada (`^1.95.0`). Matriz completa em 1.95 exige outra instalação do VS Code
-  (aprovação pendente).
+- Localmente, a integração passou no VS Code 1.151.0 e 1.95.0. O workflow de CI
+  também está configurado para instalar e testar a versão estável e a mínima.
 - O `fake-llm-server.ts` é OpenAI-compatível; Anthropic, Gemini e `vscode-lm`
   dependem de testes unitários/de contrato (stub e `fake-fetch`), não desta suíte.
-- Sem E2E de webview dentro do VS Code (cliques, renderização do grafo, zoom, busca):
-  a interface é verificada pelo harness de preview em `scripts/preview/`
-  (`verify.py` e `shoot.py`, Python + Playwright, fora do VS Code) e a suíte 04 só
-  confere que a aba do painel abriu dentro do Extension Host.
+- A verificação Playwright cobre a prévia simulada da webview, não a webview Chromium
+  real embutida no VS Code. A integração confirma que o painel abre no Extension Host.
+  Essa diferença permanece uma limitação declarada.
 - O perfil é temporário e descartável; nada persiste entre execuções (bom para
   isolamento; o cache entre execuções é testado dentro da mesma suíte).
 - Suítes dependem de detalhes da especificação (nomes de arquivos, formato do log,
@@ -360,20 +366,21 @@ duração de 10,2 s. Relatório atualizado em `out-test/integration-report.json`
 
 ## 5. VSIX
 
+O artefato atual é [`baixei-aqui/openllm-wiki-0.3.0.vsix`](../baixei-aqui/openllm-wiki-0.3.0.vsix).
+O README contém o link de download público e a instalação recomendada por arquivo.
 `README.md`, `media/icon.png` e `media/openllm-activity.svg` existem desde 17/12/2026
 (L-15 resolvida para o pacote). O `.vscodeignore` deixou de excluir
 `media/screenshots/**` para que as imagens do README apareçam na página da extensão
 no VS Code e no Marketplace (PKG-06); o VSIX cresceu cerca de 6,3 MB por causa disso.
 
 ```powershell
-& "C:/Users/User/tools/node-v26.15.0-win-x64/npm.cmd" run build
-& "C:/Users/User/tools/node-v26.15.0-win-x64/npx.cmd" vsce package --no-dependencies --no-rewrite-relative-links
+npm run package
 # instalação em perfil isolado, sem tocar no VS Code do usuário:
-& "C:/Users/User/AppData/Local/Programs/Microsoft VS Code/bin/code.cmd" --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --install-extension openllm-wiki-0.1.0.vsix
-& "C:/Users/User/AppData/Local/Programs/Microsoft VS Code/bin/code.cmd" --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --list-extensions --show-versions
+code --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --install-extension baixei-aqui/openllm-wiki-0.3.0.vsix
+code --user-data-dir <tmp>/ud --extensions-dir <tmp>/ext --list-extensions --show-versions
 ```
 
-**Executado em 17/12/2026 (09:25):** `vsce package --no-dependencies --no-rewrite-relative-links`
+**Histórico da v0.1.0, executado em 17/12/2026 (09:25):** `vsce package --no-dependencies --no-rewrite-relative-links`
 gerou `openllm-wiki-0.1.0.vsix` com 42 arquivos e cerca de 6,9 MB (inclui `README.md`,
 `LICENSE`, `CHANGELOG.md`, `out/extension.js`, `media/webview.js`, `media/webview.css`,
 `media/icon.png`, `media/openllm-activity.svg` e as 31 capturas de `media/screenshots/`;
@@ -417,8 +424,8 @@ e com a listagem do zip.
 
 | Pedido | Para quê | Estado |
 | --- | --- | --- |
-| Scripts em `package.json` (`test`, `test:unit`, `test:integration`, `typecheck:test`) | atalhos oficiais; hoje `scripts.test` é um stub que falha | aguardando aprovação (QA não edita `package.json`) |
-| `mocha` + `@vscode/test-electron` (opcional) | runner padrão do mercado, cobertura e multi-versão do VS Code (1.95) | opcional; a infra atual funciona sem |
-| `playwright` + harness de preview do webview | E2E de painel, grafo, busca e "Perguntar à Wiki" | o harness visual já existe em `scripts/preview/` (Python + Playwright); E2E dentro do webview real do VS Code não está automatizado |
-| VS Code 1.95.x portátil em pasta de teste | validar `engines.vscode ^1.95.0` | aguardando aprovação de download |
-| Build de produção no empacotamento (`node esbuild.js --production`) | remover sourcemap inline e minificar o VSIX (PKG-04) | decisão do Sênior |
+| Scripts de teste e empacotamento em `package.json` | comandos reproduzíveis | implementados; consulte `npm run` e o workflow |
+| Integração em VS Code mínimo e estável | validar `engines.vscode` | configurada na matriz de CI; acompanhar o resultado do workflow |
+| Playwright para a prévia visual | responsividade, navegação e acessibilidade de teclado | 153 critérios passam localmente; execução configurada no CI |
+| E2E na webview Chromium real do VS Code | exercitar o painel hospedado no Extension Host | ainda não automatizado; integração valida abertura e ciclo de vida do painel |
+| Cobertura de código | medir linhas e branches executados | não configurada; não confundir taxa de aprovação de testes com cobertura |

@@ -52,6 +52,7 @@ import {
   buildSynthesisDigest,
   createWikiPlan,
   mergeDigests,
+  writeIncrementalWiki,
   writeWiki,
 } from './writer';
 import { buildWikiGraph, persistGraph } from './graph';
@@ -108,6 +109,8 @@ export interface IngestOptions {
   now?: Date;
   /** Varredura filtrada após revisão e confirmação explícitas na interface. */
   reviewedScan?: ScanResult;
+  /** Atualiza apenas as fontes revisadas, preservando o restante da wiki. */
+  incremental?: boolean;
 }
 
 interface PlannedBatchFile {
@@ -415,6 +418,9 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
     emitStage('scan', 5, `Varrendo a pasta ${folderName}...`, {
       log: { level: 'info', message: `Varredura iniciada em ${sourceRoot}` },
     });
+    if (options.incremental && !options.reviewedScan) {
+      throw new Error('Uma atualização parcial exige uma seleção de fontes revisada.');
+    }
     const scan = options.reviewedScan
       ? options.reviewedScan
       : await scanFolder(sourceRoot, {
@@ -446,6 +452,10 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
         `Nenhum arquivo textual foi encontrado em ${folderName} para analisar.${skippedNote} Escolha uma pasta com documentos, código ou dados textuais.`
       );
     }
+    const previousState = options.incremental ? await readState(kbPath) : null;
+    if (options.incremental && (!previousState || path.resolve(previousState.sourceRoot) !== sourceRoot)) {
+      throw new Error('O estado anterior da wiki não está disponível para atualização parcial.');
+    }
     const guidance = await readWikiGuidance(kbPath, domain, sourceRoot);
     const guidanceHash = wikiGuidanceHash(guidance);
 
@@ -459,7 +469,7 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
 
     /* ---------------------------- [2] Snapshot raw ---------------------------- */
     emitStage('extract', 12, 'Guardando retratos das fontes em raw/...');
-    const raw = await writeRawSnapshot(kbPath, scan, startedAt);
+    const raw = await writeRawSnapshot(kbPath, scan, startedAt, { preserveUnselected: options.incremental });
     rawSnapshots = raw.manifest.files.length;
     emit(options, {
       log: {
@@ -612,9 +622,18 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
       domain,
       digest: digestText,
     });
-    let synthesis: SynthesisResult | null = null;
+    let synthesis: SynthesisResult | null = options.incremental && previousState
+      ? {
+          overviewMarkdown: '',
+          themes: [],
+          keyFindings: previousState.keyFindings ?? [],
+          risks: previousState.risks ?? [],
+          openQuestions: previousState.openQuestions ?? [],
+          suggestedQuestions: previousState.suggestedQuestions,
+        }
+      : null;
     let synthesisFromCache = false;
-    if (!force) {
+    if (!force && !options.incremental) {
       const cached = await readSynthesisCache(kbPath, synthKey);
       if (cached) {
         synthesis = cached;
@@ -659,13 +678,17 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
           message: `Síntese geral concluída pelo modelo: ${synthesis.themes.length} tema(s), ${synthesis.keyFindings.length} descoberta(s).`,
         },
       });
+    } else if (options.incremental) {
+      emit(options, {
+        log: { level: 'info', message: 'A síntese geral foi preservada durante a atualização parcial.' },
+      });
     } else {
       emit(options, {
         log: { level: 'info', message: `Síntese geral reaproveitada do cache (${synthesis.themes.length} tema(s)).` },
       });
     }
     // Garante que a síntese traz a visão geral mesmo quando veio do cache.
-    if (!synthesis || !synthesis.overviewMarkdown.trim()) {
+    if (!synthesis || (!options.incremental && !synthesis.overviewMarkdown.trim())) {
       throw new LlmError(
         'bad-response',
         'A síntese geral não trouxe a visão geral (overview_markdown). A wiki não foi alterada; limpe o cache ou rode com "Reanalisar tudo".',
@@ -679,7 +702,7 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
     /* ---------------------------- [6] Escrita da wiki -------------------------- */
     checkCancelled();
     emitStage('write', 86, `Gravando as páginas da wiki em ${path.basename(kbPath)}...`);
-    const writeOut = await writeWiki({
+    const writeInput = {
       kbPath,
       sourceRoot,
       folderName,
@@ -688,12 +711,14 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
       knowledge: merged.knowledge,
       sources: merged.sources as DigestSourceSummary[],
       plan,
-      synthesis,
       now: started,
       provider: provider.id,
       model: provider.model || '',
       batches: { total: batchesTotal, cached: batchesCached, analyzed: batchesAnalyzed },
-    });
+    };
+    const writeOut = options.incremental
+      ? await writeIncrementalWiki(writeInput)
+      : await writeWiki({ ...writeInput, synthesis });
     for (const warning of writeOut.warnings) {
       runWarnings.push(warning);
     }
@@ -792,8 +817,8 @@ export async function ingestWiki(options: IngestOptions): Promise<RunResult> {
       language,
       lastRun: result,
       suggestedQuestions: synthesis.suggestedQuestions.slice(),
-      contradictions: merged.knowledge.contradictions,
-      themes: writeOut.themes,
+      contradictions: options.incremental ? previousState?.contradictions ?? [] : merged.knowledge.contradictions,
+      themes: options.incremental ? previousState?.themes ?? [] : writeOut.themes,
       keyFindings: synthesis.keyFindings.slice(),
       risks: synthesis.risks.slice(),
       openQuestions: synthesis.openQuestions.slice(),

@@ -10,6 +10,25 @@ export function hasScannableSourcesInScope(scan: ScanResult, scopePaths: Readonl
   return scan.files.some((file) => normalizedScope.has(normalize(file.path)));
 }
 
+export function restrictScanToScope(scan: ScanResult, scopePaths: ReadonlySet<string>): ScanResult {
+  const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+  const scope = new Set([...scopePaths].map(normalize));
+  const files = scan.files.filter((file) => scope.has(normalize(file.path)));
+  return { ...scan, files, totalChars: files.reduce((total, file) => total + file.content.length, 0) };
+}
+
+export function hasAmbiguousSourcePaths(paths: readonly string[]): boolean {
+  const seen = new Map<string, string>();
+  for (const value of paths) {
+    const clean = value.replace(/\\/g, '/').replace(/^\.\//, '');
+    const key = clean.toLowerCase();
+    const previous = seen.get(key);
+    if (previous !== undefined && previous !== clean) return true;
+    seen.set(key, clean);
+  }
+  return false;
+}
+
 export async function reviewedSourcesUnchanged(files: readonly ScanFile[]): Promise<boolean> {
   for (const file of files) {
     try {
@@ -21,12 +40,6 @@ export async function reviewedSourcesUnchanged(files: readonly ScanFile[]): Prom
     }
   }
   return true;
-}
-
-export function preservesIncrementalInventory(scan: ScanResult, reviewed: ScanResult, previousPaths: readonly string[]): boolean {
-  const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
-  const selected = new Set(reviewed.files.map((file) => normalize(file.path)));
-  return reviewed.files.length === scan.files.length && previousPaths.every((filePath) => selected.has(normalize(filePath)));
 }
 
 /** Retorna a varredura exata aprovada pelo usuário, sem arquivos desmarcados. */

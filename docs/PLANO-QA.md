@@ -1,10 +1,12 @@
-# Plano de QA — OpenLLM Wiki (v0.1.0)
+# Plano de QA — OpenLLM Wiki (v0.3.0)
 
 > **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
 **Dona do documento:** QA Extensão VS Code
-**Última atualização:** 2026-12-17 (Fase 1 concluída; Fase 2 executada contra `src/`)
+**Última atualização:** 2026-12-18 (revisão da versão 0.3.0)
 **Fontes vinculantes:** [`ARQUITETURA.md`](ARQUITETURA.md), [`ESTUDO-LLM-WIKI.md`](ESTUDO-LLM-WIKI.md), [`src/types.ts`](../src/types.ts), [`package.json`](../package.json)
+
+> **Estado atual:** este documento mantém a matriz de critérios criada na Fase 1; não use os estados históricos abaixo como resultado da versão atual. Para evidências da 0.3.0, consulte [`TESTES.md`](TESTES.md) e o workflow [`CI`](../.github/workflows/ci.yml), que executa unitários, integração no VS Code estável e mínimo, e verificações visuais.
 
 ---
 
@@ -14,7 +16,7 @@ Validar que a extensão **transforma qualquer pasta em uma wiki em Markdown fiel
 
 **Dentro do escopo:** lógica pura do pipeline, provedores de IA, cache incremental, consulta, lint, grafo, protocolo do painel, árvore lateral, comandos, ciclo de vida, integração no VS Code real, E2E da interface webview, acessibilidade, responsividade, desempenho e empacotamento `.vsix`.
 
-**Fora do escopo (v0.1.0):** publicação no Marketplace, leitura de PDF/DOCX/planilhas/imagens, busca vetorial, cálculo de comunidades. Testes com provedores reais e pagos não rodam na suíte automática: todo acesso a modelo usa provedor falso ou `fetch` falso, salvo um smoke manual opcional autorizado pelo dono.
+**Fora do escopo atual:** publicação no Marketplace, leitura de PDF/DOCX/planilhas/imagens, busca vetorial e cálculo de comunidades. Testes com provedores reais e pagos não rodam na suíte automática: todo acesso a modelo usa provedor falso ou `fetch` falso.
 
 **Regra de ouro:** a pasta original do usuário nunca é alterada. Um teste dedicado compara a árvore de hashes antes e depois de cada ingestão, lint e consulta.
 
@@ -41,7 +43,7 @@ Validar que a extensão **transforma qualquer pasta em uma wiki em Markdown fiel
 | Unitária | módulos puros sem `vscode` e sem rede | `node:test` + `esbuild` (já instalados) | `test/unit/**/*.test.ts` |
 | Contrato | `config`, `tree`, registro de comandos | `node:test` + stub de `vscode` | `test/unit/**/*.test.ts` |
 | Integração | extensão compilada dentro do VS Code real | Extension Host via `--extensionTestsPath` | `integration/` |
-| E2E visual | webview em navegador, larguras e acessibilidade | harness de preview + Playwright (a aprovar) | `media/` + `scripts/` (do Dev/Revisor) |
+| E2E visual | preview da webview, larguras, teclado, estados e fallback | `scripts/preview/verify.py` + Playwright | CI e execução local em `TESTES.md` |
 | Pacote | `.vsix` instala, ativa e desinstala limpo | `@vscode/vsce` (instalado) + `code --install-extension` | manual documentado em `TESTES.md` |
 
 **Pirâmide invertida:** todo bug encontrado na integração ou no E2E vira primeiro um teste unitário que o reproduz; só depois vira caso de integração.
@@ -53,11 +55,12 @@ Validar que a extensão **transforma qualquer pasta em uma wiki em Markdown fiel
 | Ambiente | Situação | Uso na suíte |
 |---|---|---|
 | Windows 11 Pro x64 (build 10.0.26300) | disponível | plataforma principal de todos os testes |
-| VS Code 1.149.0 stable x64 | instalado em `C:/Users/User/AppData/Local/Programs/Microsoft VS Code` | integração e VSIX |
-| VS Code 1.95.0 (mínima de `engines.vscode: ^1.95.0`) | não instalado | obrigatório antes do lançamento; exige baixar binário ou `@vscode/test-electron` |
+| VS Code 1.151.0 stable x64 | instalado no ambiente local de validação | integração e VSIX |
+| VS Code 1.95.0 (mínima de `engines.vscode: ^1.95.0`) | integração local passou; também incluído na matriz do GitHub Actions | validar compatibilidade mínima junto da versão estável |
 | Node 26.15.0 / npm 11.21.3 | instalado em `C:/Users/User/tools/node-v26.15.0-win-x64` | unitários e build de teste |
 | Node 20 (runtime real do VS Code 1.95) | não instalado | validar sintaxe/APIs: `esbuild target: node20` já alerta; evitar API nativa > Node 20 (ex.: `fs.globSync`, `styleText`) |
-| macOS / Linux | indisponíveis nesta máquina | lacuna declarada: caminhos com acento, case-sensitive e symlinks POSIX só serão cobertos por CI ou máquina dedicada |
+| Linux | GitHub Actions | integração no Extension Host e preview visual em execução headless |
+| macOS | indisponível neste ambiente | limitações específicas do macOS ainda não foram testadas |
 | `code-insiders` / VS Code portátil | ausentes | não usados |
 
 **Atenção operacional:** durante uma atualização pendente do VS Code (mutex `vscode-updating`), o `Code.exe` recusa abrir nova instância com "Code is currently being updated". O lançador `integration/run.mjs` detecta essa mensagem e explica que é preciso concluir a atualização (fechar/reabrir o VS Code) antes de rodar a integração.
@@ -480,7 +483,7 @@ Legenda: **Nível** U = unitário, C = contrato com stub de `vscode`, I = integr
 
 ### S. E2E da interface webview (navegador real via harness de preview)
 
-A interface é HTML+JS local (`media/webview.js`, `media/webview.css`). O E2E roda o mesmo bundle em Chromium (Playwright, a aprovar) com um objeto `acquireVsCodeApi` simulado, servindo o `init`/`page`/`run`/`lint`/`ask` a partir de fixtures.
+A interface é HTML+JS local (`media/webview.js`, `media/webview.css`). O harness de prévia roda o bundle em Chromium com um objeto `acquireVsCodeApi` simulado, servindo `init`/`page`/`run`/`lint`/`ask` a partir de fixtures. Ele verifica cenários visuais e responsivos; não substitui testes na webview Chromium real do VS Code.
 
 | ID | Caso | Esperado | Nível | Pri |
 |---|---|---|---|---|
@@ -536,8 +539,8 @@ A interface é HTML+JS local (`media/webview.js`, `media/webview.css`). O E2E ro
 | PK-01 | `npm run build` | Gera `out/extension.js`, `media/webview.js`, `media/webview.css` | P | P0 |
 | PK-02 | `vsce package --no-dependencies` | `.vsix` gerado sem erro; inclui `out/`, `media/`, `package.json`, `LICENSE`, `CHANGELOG.md`, `README.md` | P | P0 |
 | PK-03 | Conteúdo do `.vsix` | Sem `src/`, `test/`, `integration/`, `docs/`, `scripts/`, `node_modules/`, `out-test/`, `*.map` | P | P0 |
-| PK-04 | Instalação limpa (`code --install-extension openllm-wiki-0.1.0.vsix --extensions-dir <temp>`) | Instala sem erro | P | P0 |
-| PK-05 | Extensão instalada | Aparece em `--list-extensions --show-versions` como `cerebro-studio.openllm-wiki@0.1.0` | P | P0 |
+| PK-04 | Instalação limpa (`code --install-extension baixei-aqui/openllm-wiki-0.3.0.vsix --extensions-dir <temp>`) | Instala sem erro | P | P0 |
+| PK-05 | Extensão instalada | Aparece em `--list-extensions --show-versions` como `cerebro-studio.openllm-wiki@0.3.0` | P | P0 |
 | PK-06 | Ativação real do VSIX instalado (janela com perfil temporário) | Ativa, comandos funcionam, logo/ícone da activity bar aparece | P | P0 |
 | PK-07 | Desinstalação | Remove sem deixar arquivos em `--extensions-dir` | P | P1 |
 | PK-08 | Ícone e README | `media/icon.png`, `README.md` e `media/openllm-activity.svg` existem (ver L-15) | P | P0 |
@@ -627,7 +630,7 @@ Cada item abaixo é uma decisão que precisa de dono. Onde proponho comportament
 | L-14 | `vscode-lm` não faz orçamento de tokens; digest de 60k caracteres pode exceder modelos pequenos | ARQUITETURA §5/§8 | LM-10 sem comportamento | Truncar digest com base em `maxInputTokens` ou documentar limite |
 | L-15 | `package.json` referencia `README.md`, `media/icon.png` e `media/openllm-activity.svg` que ainda não existem; `SECURITY.md` e `.github/workflows` citados na arquitetura também faltam | `package.json`, ARQUITETURA §11/§12 | `vsce package` e ícone da activity bar falham | Criar antes do empacotamento |
 | L-16 | `npm run typecheck` cobre só `src/**`; testes ficam fora da checagem de tipos | `tsconfig.json` | erros de tipo em testes só aparecem no build | Adicionar script `typecheck:test` com `tsc -p test/tsconfig.test.json` |
-| L-17 | `package.json` tem `"test"` como stub que falha de propósito | `package.json` scripts | `npm test` quebra | Trocar por `node test/run.mjs` (e `test:integration` → `node integration/run.mjs`) após aprovação |
+| L-17 | Scripts `test` e `test:integration` ausentes ou temporários | `package.json` scripts | `npm test` falha ou não executa a suíte esperada | Resolvido na 0.3.0: `npm test` e `npm run test:integration` executam os respectivos runners |
 | L-18 | `purpose.md`/`schema.md`: "preserva edições" mas não diz o que ocorre se o arquivo existir vazio ou corrompido | ARQUITETURA §2.2/§3.4 | WR-09/WR-10 | Arquivo existente (mesmo vazio) é preservado; só ausente é criado |
 | L-19 | `queries/<slug>.md` em colisão de título e limite de tamanho da resposta não definidos | ARQUITETURA §6 | RT-10 | Sufixo numérico em colisão; resposta salva integralmente |
 | L-20 | Página de fonte para arquivos com mesmo caminho após normalização Unicode (NFC/NFD) ou só por caixa | ARQUITETURA §2/§3.4 | colisão em `raw/sources` e títulos | Normalizar para NFC; em Windows tratar colisão por caixa como fundida ou sufixada |
@@ -642,17 +645,16 @@ Cada item abaixo é uma decisão que precisa de dono. Onde proponho comportament
 
 ---
 
-## 9. Ferramentas e dependências que precisam de aprovação
+## 9. Ferramentas e decisões de QA atuais
 
 | Item | Para quê | Situação | Decisão pedida |
 |---|---|---|---|
-| Scripts em `package.json`: `test`, `test:integration`, `typecheck:test` | rodar suítes com um comando | hoje `test` é stub que falha | aprovado? (o arquivo é do Sênior/Dev) |
-| `test/tsconfig.test.json` | typecheck de `test/` e `integration/` | criado, precisa de script para rodar | ok incluir no `typecheck`? |
-| `@vscode/test-electron` + `mocha` + `@vscode/test-cli` | integração no padrão oficial, baixar VS Code 1.95 | não instalados; não são necessários para rodar em 1.149 | instalar só se quiserem o fluxo padrão e a versão mínima automatizada |
-| VS Code 1.95.0 (binário) | validar `engines.vscode` mínimo | ausente | baixar (~100 MB) quando a Fase 2 começar |
-| Playwright + Chromium | E2E real do webview (S) | ausente | instalar (~150 MB) ou aceitar E2E manual no VS Code real |
-| Harness de preview do webview | servir o bundle com `acquireVsCodeApi` simulado | não existe em `src/`/`scripts/` | o Dev/Revisor expõe? ou a QA cria em `test/` na Fase 2 |
-| Ação do dono: concluir a atualização pendente do VS Code | liberar o mutex que hoje impede abrir qualquer instância nova para teste | instalador parado | fechar/reabrir o VS Code antes de pedir a integração |
+| Scripts em `package.json`: `test`, `test:integration`, `test:types` | rodar suítes com um comando | implementados e executados localmente |
+| `@vscode/test-electron` + `mocha` | runner alternativo para integração | não usados; o runner próprio funciona com VS Code instalado |
+| VS Code estável e 1.95.0 | validar a versão corrente e a mínima declarada | integração local passou no 1.151.0 e 1.95.0; matriz do GitHub Actions configurada |
+| Playwright + Chromium | verificar o preview, não o webview real do VS Code | 153/153 critérios passaram localmente; execução configurada no CI |
+| Harness de preview | servir o bundle com `acquireVsCodeApi` simulado | `scripts/preview/verify.py`; detalhes em `TESTES.md` |
+| Atualização pendente do VS Code | liberar o mutex que bloqueava testes locais | resolvida; VS Code 1.151.0 instalado e usado na integração |
 
 ---
 

@@ -2,8 +2,8 @@
 
 > **OpenLLM Wiki · documentação** — [Início](../README.md) · [Índice](README.md) · [Arquitetura](ARQUITETURA.md) · [Estudo](ESTUDO-LLM-WIKI.md) · [QA](PLANO-QA.md) · [Testes](TESTES.md) · [Checklist de revisão](REVISAO-CHECKLIST.md) · [Revisão Fase 1](REVISAO-FASE1.md)
 
-**Dono:** Revisor (revisão, segurança e publicação). **Versão:** Fase 1, 17/12/2026.
-**Escopo:** vale para a v0.1.0 distribuída como `.vsix` na release do GitHub e prepara a publicação futura no VS Code Marketplace.
+**Dono:** Revisor (revisão, segurança e publicação). **Referência atual:** OpenLLM Wiki 0.3.0, 18/12/2026.
+**Escopo:** checklist reutilizável de segurança, UX, acessibilidade, empacotamento e publicação. Os estados vazios abaixo são um formulário de revisão, não evidência da versão atual; consulte [`TESTES.md`](TESTES.md) para os resultados verificados.
 
 ## Como usar
 

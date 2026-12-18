@@ -76,7 +76,8 @@ async function pruneEmptyDirs(dirAbs: string, stopAt: string): Promise<void> {
 export async function writeRawSnapshot(
   kbPath: string,
   scan: ScanResult,
-  generatedAt: string = new Date().toISOString()
+  generatedAt: string = new Date().toISOString(),
+  options: { preserveUnselected?: boolean } = {}
 ): Promise<RawSnapshotResult> {
   const kbAbs = path.resolve(kbPath);
   const rawDir = path.join(kbAbs, 'raw');
@@ -85,7 +86,23 @@ export async function writeRawSnapshot(
 
   const written: string[] = [];
   const reused: string[] = [];
-  const manifestFiles: SourceManifestFile[] = [];
+  const previousManifest = options.preserveUnselected ? await readManifest(kbPath) : null;
+  if (options.preserveUnselected && (!previousManifest ||
+      typeof previousManifest.sourceRoot !== 'string' ||
+      !Array.isArray(previousManifest.skipped) ||
+      !previousManifest.files.every((file) => file && typeof file.path === 'string') ||
+      !previousManifest.skipped.every((item) => item && typeof item.path === 'string') ||
+      path.resolve(previousManifest.sourceRoot) !== path.resolve(scan.root))) {
+    throw new Error('O inventário anterior da wiki não está disponível para atualização parcial.');
+  }
+  const sourceKey = (filePath: string): string => {
+    const clean = cleanRelPath(filePath);
+    return process.platform === 'win32' ? clean.toLowerCase() : clean;
+  };
+  const selectedPaths = new Set(scan.files.map((file) => sourceKey(file.path)));
+  const manifestFiles: SourceManifestFile[] = previousManifest
+    ? previousManifest.files.filter((file) => !selectedPaths.has(sourceKey(file.path)))
+    : [];
   const expectedRel = new Set<string>();
 
   for (const file of scan.files) {
@@ -122,7 +139,7 @@ export async function writeRawSnapshot(
 
   // Remove retratos de arquivos que não existem mais (ou mudaram de caminho).
   const removed: string[] = [];
-  const existingRaw = await listFilesRecursive(sourcesDir);
+  const existingRaw = options.preserveUnselected ? [] : await listFilesRecursive(sourcesDir);
   for (const rel of existingRaw) {
     if (!expectedRel.has(rel)) {
       await fs.rm(path.join(sourcesDir, rel), { force: true });
@@ -137,9 +154,11 @@ export async function writeRawSnapshot(
     generatedAt,
     sourceRoot: scan.root,
     folderName: scan.folderName,
-    domain: scan.domain,
+    domain: previousManifest?.domain ?? scan.domain,
     files: manifestFiles,
-    skipped: scan.skipped.map((item) => ({ path: item.path, reason: item.reason })),
+    skipped: previousManifest
+      ? previousManifest.skipped.filter((item) => !selectedPaths.has(sourceKey(item.path)))
+      : scan.skipped.map((item) => ({ path: item.path, reason: item.reason })),
   };
   const manifestPath = path.join(rawDir, 'manifest.json');
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;

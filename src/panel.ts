@@ -47,7 +47,7 @@ import {
 import { isLlmError, providerLabel, toLlmError } from './llm/errors';
 import { runLint } from './pipeline/lint';
 import { scanFolder } from './pipeline/scanner';
-import { hasScannableSourcesInScope, preservesIncrementalInventory, reviewedSourcesUnchanged, selectReviewedSources } from './pipeline/sourceReview';
+import { hasAmbiguousSourcePaths, hasScannableSourcesInScope, restrictScanToScope, reviewedSourcesUnchanged, selectReviewedSources } from './pipeline/sourceReview';
 import { reviewWikiSemantics } from './pipeline/semanticReview';
 import { askWiki, saveQueryAnswer } from './pipeline/ask';
 import { ingestWiki } from './pipeline/ingest';
@@ -237,6 +237,7 @@ export class OpenLlmPanel {
   private library: WikiLibraryItem[] = [];
   private generationQueue: GenerationQueueItem[] = [];
   private readonly reviewedScans = new Map<string, ScanResult>();
+  private readonly reviewedInventories = new Map<string, SourceFingerprint[]>();
   private readonly reviewedScanRevisions = new Map<string, number>();
   private readonly pendingSourceReviews = new Set<string>();
   private readonly reviewQueuedByKb = new Set<string>();
@@ -677,7 +678,16 @@ export class OpenLlmPanel {
         }
         let incrementalPaths: Set<string> | null = null;
         const changedSet = new Set((job.changedPaths ?? []).map(normalizeSourcePath));
+        const previous = job.changedPaths?.length ? await readManifest(kbPath) : null;
         if (job.changedPaths?.length) {
+          if (!previous || typeof previous.sourceRoot !== 'string' ||
+              !previous.files.every((file) => file && typeof file.path === 'string') ||
+              !sameWikiPath(previous.sourceRoot, sourceRoot)) {
+            throw new Error('O inventário anterior da wiki não está disponível para atualização parcial.');
+          }
+          if (hasAmbiguousSourcePaths([...scan.files.map((file) => file.path), ...previous.files.map((file) => file.path)])) {
+            throw new Error('A atualização parcial não distingue fontes cujos caminhos diferem apenas em maiúsculas e minúsculas.');
+          }
           const current = await buildWikiGraph(kbPath);
           incrementalPaths = sourcesWithinTwoConnections(job.changedPaths, current.pages, current.graph);
           if (!hasScannableSourcesInScope(scan, incrementalPaths)) incrementalPaths = null;
@@ -686,10 +696,12 @@ export class OpenLlmPanel {
             continue;
           }
         }
-        const items: SourcePickItem[] = scan.files.map((file) => ({
+        const scope = incrementalPaths && new Set([...incrementalPaths].map(normalizeSourcePath));
+        const scopeScan = scope ? restrictScanToScope(scan, scope) : scan;
+        const items: SourcePickItem[] = scopeScan.files.map((file) => ({
           label: file.path,
           path: file.path,
-          description: `${changedSet.has(normalizeSourcePath(file.path)) ? 'ALTERADO · ' : incrementalPaths?.has(normalizeSourcePath(file.path)) ? 'ATÉ 2 CONEXÕES · ' : ''}${file.group} · ${file.chars.toLocaleString()} caracteres · ${Math.ceil(file.bytes / 1024)} KB`,
+          description: `${changedSet.has(normalizeSourcePath(file.path)) ? 'ALTERADO · ' : scope?.has(normalizeSourcePath(file.path)) ? 'ATÉ 2 CONEXÕES · ' : ''}${file.group} · ${file.chars.toLocaleString()} caracteres · ${Math.ceil(file.bytes / 1024)} KB`,
           detail: file.content.replace(/\s+/g, ' ').trim().slice(0, 220) || '(arquivo sem texto de prévia)',
           picked: true,
         }));
@@ -699,7 +711,7 @@ export class OpenLlmPanel {
           matchOnDetail: true,
           ignoreFocusOut: true,
           placeHolder: incrementalPaths
-            ? `Todas as fontes vêm selecionadas; alterações e até 2 conexões estão sinalizadas.`
+            ? 'Fontes alteradas e até 2 conexões; desmarque o que não deseja analisar.'
             : `Revise as ${items.length} fontes. Desmarque o que não deve entrar e pressione Enter.`,
           title: `Fontes para ${path.basename(sourceRoot)}`,
         });
@@ -711,19 +723,16 @@ export class OpenLlmPanel {
           this.notice('warn', 'Selecione pelo menos uma fonte para gerar a wiki.');
           continue;
         }
-        const reviewedScan = selectReviewedSources(scan, selected.map((item) => item.path));
-        if (job.changedPaths?.length) {
-          const previous = await readManifest(kbPath);
-          if (!previous || !preservesIncrementalInventory(scan, reviewedScan, previous.files.map((file) => file.path))) {
-            throw new Error('A atualização automática precisa manter todas as fontes existentes selecionadas. Para remover fontes, use Reanalisar e confirme a alteração.');
-          }
+        const reviewedScan = selectReviewedSources(scopeScan, selected.map((item) => item.path));
+        if (previous) {
+          reviewedScan.domain = previous.domain;
         }
         const skippedText = scan.skipped.length
           ? `\n\nO scanner também ignorou ${scan.skipped.length} arquivo(s) por tipo, limite ou segurança.`
           : '';
         const truncationText = scan.truncated ? '\n\nA varredura atingiu um limite configurado; esta prévia representa apenas os arquivos listados.' : '';
         const answer = await vscode.window.showWarningMessage(
-          `O provedor de IA configurado receberá o conteúdo dos arquivos selecionados que precisarem de análise: até ${reviewedScan.files.length} arquivo(s) (${reviewedScan.totalChars.toLocaleString()} caracteres). Arquivos desmarcados não serão enviados. Lotes inalterados podem ser reutilizados do cache; a síntese geral pode exigir uma chamada.\n\nEm uma reanálise, snapshots raw antigos e páginas geradas podem ser atualizados ou removidos de acordo com esse novo conjunto. Páginas editadas manualmente são preservadas.${skippedText}${truncationText}`,
+          `O provedor de IA configurado receberá o conteúdo dos arquivos selecionados que precisarem de análise: até ${reviewedScan.files.length} arquivo(s) (${reviewedScan.totalChars.toLocaleString()} caracteres). Arquivos desmarcados não serão enviados. Lotes inalterados podem ser reutilizados do cache.${job.changedPaths?.length ? '\n\nA atualização parcial preserva as demais fontes e páginas. A visão geral e páginas compartilhadas não são reconstruídas.' : ' A síntese geral pode exigir uma chamada.\n\nEm uma reanálise completa, snapshots raw antigos e páginas geradas podem ser atualizados ou removidos. Páginas editadas manualmente são preservadas.'}${skippedText}${truncationText}`,
           { modal: true },
           'Confirmar e enviar'
         );
@@ -737,6 +746,7 @@ export class OpenLlmPanel {
         const id = randomBytes(8).toString('hex');
         if (job.changedPaths?.length) this.reviewQueuedByKb.add(reviewKey);
         this.reviewedScans.set(id, reviewedScan);
+        if (job.changedPaths?.length) this.reviewedInventories.set(id, fingerprintSources(scan.files));
         this.reviewedScanRevisions.set(id, sourceRevision);
         this.generationQueue.push({
           id,
@@ -823,6 +833,7 @@ export class OpenLlmPanel {
           this.notice('error', item.message);
         } finally {
           this.reviewedScans.delete(item.id);
+          this.reviewedInventories.delete(item.id);
           this.reviewedScanRevisions.delete(item.id);
           item.finishedAt = isoDateTime();
           this.activeQueueItemId = null;
@@ -841,6 +852,8 @@ export class OpenLlmPanel {
 
   private async runSourceUpdateReview(item: GenerationQueueItem, reviewedScan: ScanResult): Promise<void> {
     const changedPaths = item.changedPaths ? [...item.changedPaths] : [];
+    const inventory = this.reviewedInventories.get(item.id);
+    if (!inventory) throw new Error('O inventário revisado não está disponível. Revise as fontes novamente.');
     const before = await this.readWikiSnapshot(item.kbPath);
     const beforeHash = await hashManagedWikiArtifacts(item.kbPath);
     const stagedKbPath = await this.prepareReviewWorkspace(item.kbPath);
@@ -853,6 +866,7 @@ export class OpenLlmPanel {
       kbPathOverride: stagedKbPath,
       skipStateRefresh: true,
       suppressSuccessNotice: true,
+      incremental: true,
     });
     const runStatus = this.runState.status;
     if (runStatus !== 'done' || !this.runState.result || this.runState.result.cancelled) {
@@ -890,7 +904,7 @@ export class OpenLlmPanel {
       sourceRoot: item.sourceRoot,
       changedPaths,
       beforeSnapshotHash: beforeHash,
-      reviewedSources: fingerprintSources(reviewedScan.files),
+      reviewedSources: inventory,
     };
     try {
       await saveProposalRecord(stagedKbPath, record);
@@ -1885,6 +1899,7 @@ export class OpenLlmPanel {
           const queued = this.generationQueue.find((item) => item.id === id && item.status === 'queued');
           if (queued) {
             this.reviewedScans.delete(queued.id);
+            this.reviewedInventories.delete(queued.id);
             this.reviewedScanRevisions.delete(queued.id);
             if (queued.changedPaths?.length) {
               this.reviewQueuedByKb.delete(queued.kbPath.toLowerCase());
@@ -2354,7 +2369,7 @@ export class OpenLlmPanel {
     force = false,
     sourceRootOverride?: string,
     reviewedScan?: ScanResult,
-    options: { kbPathOverride?: string; skipStateRefresh?: boolean; suppressSuccessNotice?: boolean } = {}
+    options: { kbPathOverride?: string; skipStateRefresh?: boolean; suppressSuccessNotice?: boolean; incremental?: boolean } = {}
   ): Promise<RunResult | null> {
     if (this.isRunning()) {
       this.notice('warn', 'Já existe uma geração em andamento.');
@@ -2412,6 +2427,7 @@ export class OpenLlmPanel {
         wikiFolderName: path.basename(kbPath),
         force,
         reviewedScan,
+        incremental: options.incremental,
         signal: controller.signal,
         onProgress: (event: RunProgressEvent) => {
           this.updateRunFromProgress(this.runState, event);

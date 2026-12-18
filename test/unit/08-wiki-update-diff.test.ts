@@ -12,6 +12,7 @@ import {
   matchesReviewedInventory, saveProposalRecord,
 } from '../../src/pipeline/proposalStore';
 import { scanFolder } from '../../src/pipeline/scanner';
+import { restrictScanToScope, selectReviewedSources } from '../../src/pipeline/sourceReview';
 import { readManifest, writeRawSnapshot } from '../../src/pipeline/rawStore';
 import type { GraphData, WikiPageMeta } from '../../src/types';
 
@@ -158,9 +159,22 @@ test('incremental scope includes changed sources and graph sources up to two con
     ],
   };
 
-  assert.deepEqual([...sourcesWithinTwoConnections(['src/changed.ts'], pages, graph)].sort(), [
+  const scope = sourcesWithinTwoConnections(['src/changed.ts'], pages, graph);
+  assert.deepEqual([...scope].sort(), [
     'docs/a.md', 'docs/b.md', 'docs/c.md', 'src/changed.ts',
   ]);
+  const root = join(tmpdir(), 'scope');
+  const files = ['src/changed.ts', 'docs/a.md', 'docs/b.md', 'docs/c.md', 'docs/d.md'].map((filePath) => ({
+    path: filePath, absPath: join(root, filePath), bytes: 1, chars: 1,
+    language: 'markdown', group: 'doc' as const, content: 'x',
+  }));
+  const scan = restrictScanToScope({
+    root, folderName: 'scope', domain: 'general', files, skipped: [], filesSeen: files.length,
+    totalChars: files.length, truncated: false, warnings: [],
+  }, scope);
+  assert.deepEqual(scan.files.map((file) => file.path), ['src/changed.ts', 'docs/a.md', 'docs/b.md', 'docs/c.md']);
+  assert.throws(() => selectReviewedSources(scan, ['docs/d.md']), /não pertence/);
+  assert.deepEqual(selectReviewedSources(scan, ['src/changed.ts']).files.map((file) => file.path), ['src/changed.ts']);
 });
 
 test('wiki application restores artifacts on swap failure and blocks a late conflict', async (t) => {

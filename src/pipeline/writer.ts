@@ -1169,6 +1169,137 @@ export interface WriteWikiOutput {
   sanitizedLinksRemoved: number;
 }
 
+export async function writeIncrementalWiki(input: Omit<WriteWikiInput, 'synthesis'>): Promise<WriteWikiOutput> {
+  const kbAbs = path.resolve(input.kbPath);
+  const date = isoDate(input.now ?? new Date());
+  const pages = await loadPages(kbAbs);
+  const sourcePages = pages.filter((page) => page.meta.type === 'source');
+  const usedTitles = new Set(pages.map((page) => normalizeTitle(page.meta.title)));
+  const usedSlugs = new Set((await listMarkdownFiles(path.join(kbAbs, 'wiki', 'sources')))
+    .map((file) => file.replace(/\.md$/i, '').toLowerCase()));
+  const sourceTitleByPath = new Map<string, string>();
+  const contributionTitleByKey = new Map<string, string>();
+  const entitySourcesByKey = new Map<string, string[]>();
+  for (const planned of [...input.plan.entities, ...input.plan.concepts]) {
+    const matches = pages.filter((page) => page.meta.type === planned.category &&
+      normalizeTitle(page.meta.title) === normalizeTitle(planned.title));
+    if (matches.length !== 1) continue;
+    const key = relationEndpointKey(planned.category, planned.merged.name);
+    contributionTitleByKey.set(key, matches[0].meta.title);
+    entitySourcesByKey.set(key, planned.merged.sources);
+  }
+  const helpers: RenderHelpers = {
+    labels: labelsFor(input.language),
+    language: input.language,
+    relations: input.knowledge.relations,
+    contradictions: input.knowledge.contradictions,
+    contributionTitleByKey,
+    sourceTitleByPath,
+    entitySourcesByKey,
+  };
+  const pagesWritten: string[] = [];
+  const pagesUnchanged: string[] = [];
+  const warnings: string[] = [
+    'A atualização parcial preserva a visão geral e páginas compartilhadas; use Reanalisar para reconstruí-las.',
+  ];
+  const sourceKey = (value: string): string => {
+    const clean = value.replace(/\\/g, '/');
+    return process.platform === 'win32' ? clean.toLowerCase() : clean;
+  };
+  for (const planned of input.plan.sources) {
+    const matches = sourcePages.filter((page) =>
+      page.meta.sources.some((source) => sourceKey(source) === sourceKey(planned.path)));
+    if (matches.length > 1 || (matches.length === 1 && matches[0].meta.sources.length !== 1)) {
+      throw new Error(`Não é possível atualizar com segurança a página da fonte ${planned.path}.`);
+    }
+    let title: string;
+    let slug: string;
+    let relPath: string;
+    if (matches.length === 1) {
+      ({ title, slug, path: relPath } = matches[0].meta);
+    } else {
+      const base = planned.title;
+      title = base;
+      let suffix = 2;
+      while (usedTitles.has(normalizeTitle(title))) title = `${base} (${suffix++})`;
+      usedTitles.add(normalizeTitle(title));
+      slug = uniqueSlug(title, usedSlugs);
+      relPath = `wiki/sources/${slug}.md`;
+    }
+    sourceTitleByPath.set(planned.path, title);
+    const fileAbs = path.join(kbAbs, relPath);
+    if (matches.length === 0) {
+      try {
+        await fs.lstat(fileAbs);
+        throw new Error(`O destino da nova página já existe: ${relPath}.`);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    let previous: string | null;
+    try {
+      previous = await fs.readFile(fileAbs, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      previous = null;
+    }
+    if (previous !== null && !isUnmodifiedGeneratedPage(previous)) {
+      pagesUnchanged.push(relPath);
+      warnings.push(`Página editada ou sem marcador preservada: ${relPath}.`);
+      continue;
+    }
+    const page = { ...planned, title, slug, wikiPath: relPath };
+    const content = markGeneratedPage(composePageFile({
+      type: 'source', title, slug,
+      summary: planned.summary || helpers.labels.sourceFallback.replace('{path}', planned.path),
+      tags: sourceTagList(['source'], [planned.language]),
+      sources: [planned.path],
+      created: await existingCreated(kbAbs, relPath, date),
+      updated: date,
+      body: renderSourceBody(page, helpers),
+    }));
+    if (content === previous) {
+      pagesUnchanged.push(relPath);
+    } else {
+      await fs.mkdir(path.dirname(fileAbs), { recursive: true });
+      await fs.writeFile(fileAbs, content, 'utf8');
+      pagesWritten.push(relPath);
+    }
+  }
+  const indexPath = path.join(kbAbs, 'wiki', 'index.md');
+  let index: string | null;
+  try {
+    index = await fs.readFile(indexPath, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    index = null;
+  }
+  if (index && !isUnmodifiedGeneratedPage(index)) {
+    warnings.push('Índice editado ou sem marcador preservado; atualize-o manualmente se necessário.');
+  } else {
+    await regenerateIndex(kbAbs, input.now, { markGenerated: true });
+  }
+  await appendLogEntry(kbAbs, {
+    operation: 'ingest',
+    heading: `Atualização parcial: ${input.plan.sources.length} fontes`,
+    bullets: ['Páginas e retratos fora do escopo foram preservados.'],
+    language: input.language,
+    date,
+  });
+  const after = await loadPages(kbAbs);
+  const count = (type: PageType): number => after.filter((page) => page.meta.type === type).length;
+  return {
+    pagesWritten, pagesUnchanged, removed: [], warnings,
+    counts: {
+      overview: count('overview'), sources: count('source'), entities: count('entity'),
+      concepts: count('concept'), synthesis: count('synthesis'), queries: count('query'),
+    },
+    themes: after.filter((page) => page.meta.type === 'synthesis')
+      .map((page) => ({ title: page.meta.title, slug: page.meta.slug, path: page.meta.path })),
+    sanitizedLinksRemoved: 0,
+  };
+}
+
 interface PageWrite {
   relPath: string;
   type: PageType;
@@ -1721,7 +1852,11 @@ export async function appendLogEntry(kbPath: string, input: AppendLogInput): Pro
 }
 
 /** Regera `wiki/index.md` a partir das páginas existentes em `wiki/`. */
-export async function regenerateIndex(kbPath: string, now: Date | string = new Date()): Promise<string> {
+export async function regenerateIndex(
+  kbPath: string,
+  now: Date | string = new Date(),
+  options: { markGenerated?: boolean } = {}
+): Promise<string> {
   const kbAbs = path.resolve(kbPath);
   const state = await readStateJson(kbAbs);
   const language: OutputLanguage = state?.language === 'en' || state?.language === 'es' ? state.language : 'pt-BR';
@@ -1768,7 +1903,7 @@ export async function regenerateIndex(kbPath: string, now: Date | string = new D
   });
   const relPath = 'wiki/index.md';
   const created = await existingCreated(kbAbs, relPath, date);
-  const content = composePageFile({
+  const composed = composePageFile({
     type: 'index',
     title: indexPage?.meta.title ?? labels.indexTitle,
     slug: indexPage?.meta.slug ?? slugify('index'),
@@ -1779,6 +1914,7 @@ export async function regenerateIndex(kbPath: string, now: Date | string = new D
     updated: date,
     body,
   });
+  const content = options.markGenerated ? markGeneratedPage(composed) : composed;
   const fileAbs = path.join(kbAbs, relPath);
   const previous = await readExisting(fileAbs);
   if (previous !== content) {

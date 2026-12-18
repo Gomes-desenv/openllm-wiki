@@ -23,7 +23,7 @@ import {
   waitFor,
   webviewTabs
 } from '../context';
-import { FakeOpenAiServer } from '../fake-llm-server';
+import { FakeOpenAiServer, parsePromptFiles } from '../fake-llm-server';
 import { fake, generated, onCleanup } from '../shared';
 
 interface RunResultLite {
@@ -148,6 +148,7 @@ function mutateSource(relativePath: string, marker: string): void {
 async function triggerWatcherReviewFlow(options: {
   decision: 'Aplicar mudanças' | 'Editar antes de aplicar' | 'Rejeitar';
   sourcePath: string;
+  selectOnlySource?: boolean;
   onBeforeDecision?: () => void;
 }): Promise<{ selectedCount: number; totalCount: number; changedMarked: boolean }> {
   const win = vscode.window as unknown as {
@@ -167,7 +168,8 @@ async function triggerWatcherReviewFlow(options: {
     const list = Array.isArray(items) ? [...items] : [];
     totalCount = list.length;
     changedMarked = list.some((item: any) => item?.path === options.sourcePath && String(item?.description).includes('ALTERADO'));
-    const scoped = list.filter((item: any) => item?.picked !== false);
+    const scoped = list.filter((item: any) => item?.picked !== false &&
+      (!options.selectOnlySource || item?.path === options.sourcePath));
     selectedCount = scoped.length;
     return scoped;
   };
@@ -204,44 +206,6 @@ async function triggerWatcherReviewFlow(options: {
     win.showInformationMessage = originalInfo;
   }
   return { selectedCount, totalCount, changedMarked };
-}
-
-async function attemptPartialWatcherReview(sourcePath: string): Promise<void> {
-  const win = vscode.window as unknown as {
-    showQuickPick: (items: readonly unknown[], options?: unknown) => Promise<unknown>;
-    showInformationMessage: (message: string, ...items: unknown[]) => Promise<unknown>;
-    showWarningMessage: (message: string, ...items: unknown[]) => Promise<unknown>;
-  };
-  const originalPick = win.showQuickPick;
-  const originalInfo = win.showInformationMessage;
-  const originalWarning = win.showWarningMessage;
-  let previewed = false;
-  let confirmationRequested = false;
-  win.showQuickPick = async (items) => {
-    previewed = true;
-    return items.filter((item) => !(item && typeof item === 'object' && 'path' in item && item.path === 'Dockerfile'));
-  };
-  win.showInformationMessage = async (message, ...args) => {
-    if (message.includes('⚡ Fontes alteradas')) return 'Revisar alterações';
-    return originalInfo.call(vscode.window, message, ...args);
-  };
-  win.showWarningMessage = async (message, ...args) => {
-    if (message.includes('O provedor de IA configurado receberá o conteúdo')) {
-      confirmationRequested = true;
-      return 'Confirmar e enviar';
-    }
-    return originalWarning.call(vscode.window, message, ...args);
-  };
-  try {
-    mutateSource(sourcePath, `// partial-review-${Date.now()}`);
-    await waitFor('prévia da seleção parcial', () => (previewed ? true : undefined), 45_000, 150);
-    await sleep(1500);
-    assert.equal(confirmationRequested, false, 'a seleção parcial deve ser bloqueada antes da confirmação e do envio');
-  } finally {
-    win.showQuickPick = originalPick;
-    win.showInformationMessage = originalInfo;
-    win.showWarningMessage = originalWarning;
-  }
 }
 
 export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)')
@@ -370,7 +334,7 @@ export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)
     assert.equal(entries.length, 2, `esperava 2 entradas de ingestão no log; encontrou ${entries.length}`);
     assert.match(entries[0] ?? '', /\(\d+ fontes?, \d+ páginas?\)/);
   })
-  .test('INC-01/INC-02: proposta rejeitada mantém wiki e seleciona todas as fontes', async () => {
+  .test('INC-01/INC-02: proposta rejeitada mantém wiki e seleciona fontes do escopo', async () => {
     await sleep(1200); // garante watcher rearmado após as execuções anteriores
     const callsBefore = server.chatRequests.length;
     const beforeFinishedAt = readState()?.lastRun?.finishedAt ?? '';
@@ -379,21 +343,34 @@ export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)
     const review = await triggerWatcherReviewFlow({ decision: 'Rejeitar', sourcePath: 'src/api/client.ts' });
     await sleep(900);
     assert.ok(review.totalCount > 0, 'a seleção de fontes deveria mostrar arquivos');
-    assert.equal(review.selectedCount, review.totalCount, 'todas as fontes devem permanecer selecionadas');
+    assert.equal(review.selectedCount, review.totalCount, 'as fontes do escopo começam selecionadas');
     assert.ok(review.changedMarked, 'a fonte alterada deve ser sinalizada');
     assert.ok(server.chatRequests.length > callsBefore, 'a proposta deveria consumir chamadas de IA após confirmação explícita');
     assert.equal(readState()?.lastRun?.finishedAt ?? '', beforeFinishedAt, 'rejeitar a proposta não deve alterar state.json da wiki ativa');
     assert.equal(readFileSync(overviewPath, 'utf8'), overviewBefore, 'rejeitar a proposta não deve alterar páginas da wiki ativa');
   }, 90_000)
-  .test('INC-02b: seleção parcial não remove fontes nem envia dados à IA', async () => {
-    const beforeManifest = readFileSync(join(kbPath, 'raw', 'manifest.json'), 'utf8');
+  .test('INC-02b: seleção parcial envia apenas a fonte escolhida e preserva as demais', async () => {
+    const beforeManifest = readJsonFile<ManifestFile>(join(kbPath, 'raw', 'manifest.json'));
     const beforePages = wikiPages();
     const beforeCalls = server.chatRequests.length;
-    await attemptPartialWatcherReview('src/app.ts');
-    assert.equal(server.chatRequests.length, beforeCalls);
-    assert.equal(readFileSync(join(kbPath, 'raw', 'manifest.json'), 'utf8'), beforeManifest);
+    const beforeFinishedAt = readState()?.lastRun?.finishedAt ?? '';
+    const review = await triggerWatcherReviewFlow({ decision: 'Aplicar mudanças', sourcePath: 'src/app.ts', selectOnlySource: true });
+    assert.ok(review.totalCount > 1, 'a seleção deve permitir desmarcar fontes do escopo');
+    assert.equal(review.selectedCount, 1);
+    await waitForRun((run) => run.ok && run.finishedAt !== beforeFinishedAt, 'proposta parcial aplicada', 90_000);
+    const requests = server.chatRequests.slice(beforeCalls);
+    assert.ok(requests.length > 0);
+    const prompts = requests.map((request) => (request.body.messages as { role: string; content: string }[])
+      .filter((message) => message.role === 'user').map((message) => message.content).join('\n'));
+    assert.deepEqual([...new Set(prompts.flatMap((prompt) => parsePromptFiles(prompt).map((file) => file.path)))], ['src/app.ts']);
+    assert.ok(prompts.every((prompt) => parsePromptFiles(prompt).length > 0), 'não deve haver síntese parcial');
+    const afterManifest = readJsonFile<ManifestFile>(join(kbPath, 'raw', 'manifest.json'));
+    assert.deepEqual(afterManifest.files.map((file) => file.path).sort(), beforeManifest.files.map((file) => file.path).sort());
+    for (const previous of beforeManifest.files.filter((file) => file.path !== 'src/app.ts')) {
+      assert.deepEqual(afterManifest.files.find((file) => file.path === previous.path), previous);
+    }
     assert.deepEqual(wikiPages(), beforePages);
-  }, 60_000)
+  }, 120_000)
   .test('INC-03: aplicar proposta preserva fontes e páginas não alteradas', async () => {
     const beforeFinishedAt = readState()?.lastRun?.finishedAt ?? '';
     const manifestBefore = readJsonFile<ManifestFile>(join(kbPath, 'raw', 'manifest.json'));
@@ -403,7 +380,7 @@ export const generateSuite = suite('04 geração de wiki (provedor OpenAI falso)
     assert.ok(unchanged && changed);
     const unchangedRaw = readFileSync(join(kbPath, ...unchanged.rawPath.split('/')), 'utf8');
     const review = await triggerWatcherReviewFlow({ decision: 'Aplicar mudanças', sourcePath: 'src/app.ts' });
-    assert.equal(review.selectedCount, review.totalCount, 'a proposta deve manter o inventário completo');
+    assert.equal(review.selectedCount, review.totalCount, 'todas as fontes oferecidas foram selecionadas');
     assert.ok(review.changedMarked, 'a fonte alterada deve ser sinalizada');
     const updated = await waitForRun((run) => run.ok === true && run.finishedAt !== beforeFinishedAt, 'state.json atualizado após aplicar proposta', 90_000);
     assert.ok(updated.finishedAt !== beforeFinishedAt);
