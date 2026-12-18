@@ -6,7 +6,7 @@ O OpenLLM Wiki é uma extensão local para VS Code que lê arquivos de uma pasta
 
 | Versão | Suporte a correções de segurança |
 | --- | --- |
-| 0.3.0 | Sim (versão atual) |
+| 0.3.1 | Sim (versão atual) |
 | 0.1.x–0.2.x | Não |
 
 ## Como relatar uma vulnerabilidade
@@ -24,6 +24,7 @@ O OpenLLM Wiki é uma extensão local para VS Code que lê arquivos de uma pasta
 - **Webview isolado.** Content Security Policy com `default-src 'none'`, scripts apenas com nonce e `localResourceRoots` restrito à pasta `media` da extensão. Nenhum recurso remoto é carregado. `'unsafe-inline'` é permitido apenas em `style-src` para os estilos dinâmicos (cores dos nós, barras de progresso e afins); o Markdown do leitor é renderizado com `html: false` e o conteúdo das páginas não pode injetar HTML, script ou CSS.
 - **Markdown sanitizado.** HTML embutido é exibido como texto; links externos só abrem com `http:`/`https:` via `vscode.env.openExternal`; imagens não são carregadas pelo leitor; `[[wikilinks]]` só navegam para páginas existentes da wiki.
 - **Caminhos validados.** Arquivos abertos pelo painel são resolvidos dentro da pasta da wiki, sem travessia (`..`), caminhos absolutos ou links simbólicos para fora. A extensão nunca executa código da pasta analisada.
+- **Operações na wiki gerenciada.** Leituras, gravações atômicas, cópias, renomes e remoções usam um addon nativo Node-API com operações relativas a handles de diretório; links simbólicos/reparse points não são seguidos. O empacotamento precisa ser feito para o sistema e arquitetura de destino; `npm run package` gera um VSIX para a plataforma atual.
 - **Segredos da pasta são ignorados por padrão.** `.env`, `.env.*` (exceto modelos `.env.example`, `.env.sample`, `.env.template`, `.env.dist`), `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json`, `service-account.json`, `secrets.json/.yaml/.yml`, chaves privadas (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*` etc.) e as pastas `.ssh/`, `.aws/`, `.gnupg/`, `.kube/` e `.docker/` não são lidos, não entram em `raw/` e não são enviados ao modelo. Outros arquivos sensíveis podem ser bloqueados com `openllm.excludeGlobs`.
 - **Sem execução de scripts.** O projeto não usa scripts de terceiros em tempo de execução; as dependências são embutidas no pacote (`markdown-it`, `yaml`, `d3-force`).
 - **Workspaces não confiáveis.** A extensão declara suporte a Restricted Mode porque só age por comando explícito do usuário e não executa código do workspace. O texto selecionado para geração e consulta vai ao provedor escolhido; a revisão semântica opcional envia páginas limitadas da wiki e caminhos de fontes, mas não lê nem envia os snapshots em `raw/sources/`. Use apenas pastas confiáveis ou um provedor aprovado pela sua organização.
@@ -36,6 +37,7 @@ O OpenLLM Wiki é uma extensão local para VS Code que lê arquivos de uma pasta
 - **Dados enviados ao provedor.** O conteúdo textual dos arquivos incluídos e as orientações em `schema.md`/`purpose.md` são enviados diretamente ao provedor de IA que você escolher, conforme a política de privacidade dele. Cada arquivo de orientação é limitado a 12 KiB. Modelos locais (Ollama, LM Studio) mantêm tudo na sua máquina.
 - **`raw/sources/` é uma cópia local.** Ele guarda o texto dos arquivos incluídos. Não versione nem compartilhe a pasta `openllm-wiki/` se a pasta original tiver conteúdo sensível; ajuste `openllm.excludeGlobs` e o `.gitignore` do seu projeto.
 - **Custo é responsabilidade do provedor escolhido.** O OpenLLM Wiki não cobra nem intermedeia pagamentos. A v0.3.0 não exibe estimativa de custo antes de gerar; use os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar.
+- **Ameaça local.** O confinamento não protege contra outro processo com a mesma conta do sistema que pode alterar livremente a pasta da wiki; use uma pasta confiável e permissões locais adequadas.
 
 ## Boas práticas recomendadas
 

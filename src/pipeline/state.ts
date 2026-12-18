@@ -7,6 +7,8 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { DomainKind, KbInfo, MergedContradiction, OutputLanguage, ProviderId, RunResult } from '../types';
+import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
+import { readWikiFile } from '../util/nativeWikiFs';
 import { isoDateTime } from '../util/text';
 
 export interface StateTheme {
@@ -43,13 +45,22 @@ const legacyStateFilePath = (kbPath: string): string => path.join(path.resolve(k
 
 /** Lê o estado; devolve `null` se não existir ou estiver inválido. */
 export async function readState(kbPath: string): Promise<OpenLlmState | null> {
+  const root = path.resolve(kbPath);
+  try {
+    await fs.lstat(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  await assertSafeWikiPath(root, stateFilePath(root));
+  await assertSafeWikiPath(root, legacyStateFilePath(root));
   try {
     let text: string;
     try {
-      text = await fs.readFile(stateFilePath(kbPath), 'utf8');
+      text = readWikiFile(root, stateFilePath(kbPath), 'utf8');
     } catch {
       // Existing wikis from earlier versions remain readable; subsequent writes use .openllm/.
-      text = await fs.readFile(legacyStateFilePath(kbPath), 'utf8');
+      text = readWikiFile(root, legacyStateFilePath(kbPath), 'utf8');
     }
     const data = JSON.parse(text) as unknown;
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
@@ -99,10 +110,10 @@ export async function readState(kbPath: string): Promise<OpenLlmState | null> {
 /** Grava o estado de forma atômica. */
 export async function writeState(kbPath: string, state: OpenLlmState): Promise<void> {
   const fileAbs = stateFilePath(kbPath);
-  await fs.mkdir(path.dirname(fileAbs), { recursive: true });
-  const temp = `${fileAbs}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(temp, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
-  await fs.rename(temp, fileAbs);
+  await fs.mkdir(kbPath, { recursive: true });
+  await assertSafeWikiPath(kbPath, fileAbs);
+  await writeWikiFile(kbPath, fileAbs, `${JSON.stringify(state, null, 2)}\n`);
+  await assertSafeWikiPath(kbPath, fileAbs);
 }
 
 /** Verifica se a pasta contém uma wiki válida (`.openllm/state.json`). */

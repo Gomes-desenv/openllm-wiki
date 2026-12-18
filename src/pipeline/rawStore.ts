@@ -10,6 +10,13 @@ import type { ScanResult, SourceManifest, SourceManifestFile } from '../types';
 import { sha256Hex } from '../util/hash';
 import { cleanRelPath, isSafeRelPath, toPosix } from '../util/paths';
 import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
+import {
+  listWikiDirectory,
+  makeWikiDirectory,
+  readWikiFile,
+  removeWikiPathNative,
+  wikiPathKind,
+} from '../util/nativeWikiFs';
 
 export interface RawSnapshotResult {
   manifest: SourceManifest;
@@ -21,13 +28,14 @@ export interface RawSnapshotResult {
   removed: string[];
 }
 
-async function readIfExists(fileAbs: string): Promise<string | null> {
+async function readIfExists(root: string, fileAbs: string): Promise<string | null> {
   try {
-    return await fs.readFile(fileAbs, 'utf8');
+    await fs.lstat(fileAbs);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+  return readWikiFile(root, fileAbs, 'utf8');
 }
 
 async function pathExists(fileAbs: string): Promise<boolean> {
@@ -39,38 +47,30 @@ async function pathExists(fileAbs: string): Promise<boolean> {
   }
 }
 
-async function listFilesRecursive(dirAbs: string, prefix = ''): Promise<string[]> {
-  let entries;
-  try {
-    entries = await fs.readdir(dirAbs, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+async function listFilesRecursive(root: string, dirAbs: string, prefix = ''): Promise<string[]> {
   const result: string[] = [];
-  for (const entry of entries) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) {
-      result.push(...(await listFilesRecursive(path.join(dirAbs, entry.name), rel)));
-    } else if (entry.isFile()) {
+  for (const name of listWikiDirectory(root, dirAbs)) {
+    const rel = prefix ? `${prefix}/${name}` : name;
+    const absolute = path.join(dirAbs, name);
+    const kind = wikiPathKind(root, absolute);
+    if (kind === 'directory') {
+      result.push(...(await listFilesRecursive(root, absolute, rel)));
+    } else if (kind === 'file') {
       result.push(rel);
+    } else {
+      throw new Error(`Link simbólico não permitido em retrato da wiki: ${absolute}`);
     }
   }
   return result;
 }
 
-async function pruneEmptyDirs(dirAbs: string, stopAt: string): Promise<void> {
+async function pruneEmptyDirs(root: string, dirAbs: string, stopAt: string): Promise<void> {
   if (dirAbs === stopAt) {
     return;
   }
-  let entries;
-  try {
-    entries = await fs.readdir(dirAbs);
-  } catch {
-    return;
-  }
-  if (entries.length === 0) {
-    await fs.rmdir(dirAbs).catch(() => undefined);
-    await pruneEmptyDirs(path.dirname(dirAbs), stopAt);
+  if (listWikiDirectory(root, dirAbs).length === 0) {
+    removeWikiPathNative(root, dirAbs);
+    await pruneEmptyDirs(root, path.dirname(dirAbs), stopAt);
   }
 }
 
@@ -95,7 +95,7 @@ export async function writeRawSnapshot(
     if (relative.startsWith('..') || path.isAbsolute(relative)) continue;
     await assertSafeWikiPath(kbAbs, targetAbs);
   }
-  await fs.mkdir(sourcesDir, { recursive: true });
+  makeWikiDirectory(kbAbs, sourcesDir, true);
 
   const written: string[] = [];
   const reused: string[] = [];
@@ -132,13 +132,12 @@ export async function writeRawSnapshot(
     }
     await assertSafeWikiPath(kbAbs, targetAbs);
     expectedRel.add(relToSources);
-    const existing = await readIfExists(targetAbs);
+    const existing = await readIfExists(kbAbs, targetAbs);
     if (existing !== null && existing === file.content) {
       reused.push(rawPath);
     } else {
-      await fs.mkdir(path.dirname(targetAbs), { recursive: true });
       await assertSafeWikiPath(kbAbs, targetAbs);
-      await writeWikiFile(targetAbs, file.content);
+      await writeWikiFile(kbAbs, targetAbs, file.content);
       written.push(rawPath);
     }
     manifestFiles.push({
@@ -154,14 +153,14 @@ export async function writeRawSnapshot(
 
   // Remove retratos de arquivos que não existem mais (ou mudaram de caminho).
   const removed: string[] = [];
-  const existingRaw = options.preserveUnselected ? [] : await listFilesRecursive(sourcesDir);
+  const existingRaw = options.preserveUnselected ? [] : await listFilesRecursive(kbAbs, sourcesDir);
   for (const rel of existingRaw) {
     if (!expectedRel.has(rel)) {
       const target = path.join(sourcesDir, rel);
       await assertSafeWikiPath(kbAbs, target);
-      await fs.rm(target, { force: true });
+      removeWikiPathNative(kbAbs, target);
       removed.push(`raw/sources/${rel}`);
-      await pruneEmptyDirs(path.dirname(path.join(sourcesDir, rel)), sourcesDir);
+      await pruneEmptyDirs(kbAbs, path.dirname(path.join(sourcesDir, rel)), sourcesDir);
     }
   }
 
@@ -180,10 +179,10 @@ export async function writeRawSnapshot(
   const manifestPath = path.join(rawDir, 'manifest.json');
   await assertSafeWikiPath(kbAbs, manifestPath);
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
-  const previous = await readIfExists(manifestPath);
+  const previous = await readIfExists(kbAbs, manifestPath);
   if (previous !== manifestText) {
     await assertSafeWikiPath(kbAbs, manifestPath);
-    await writeWikiFile(manifestPath, manifestText);
+    await writeWikiFile(kbAbs, manifestPath, manifestText);
   }
 
   return { manifest, written, reused, removed };
@@ -191,8 +190,17 @@ export async function writeRawSnapshot(
 
 /** Lê `raw/manifest.json`, se existir e for válido. */
 export async function readManifest(kbPath: string): Promise<SourceManifest | null> {
+  const root = path.resolve(kbPath);
   try {
-    const text = await fs.readFile(path.join(kbPath, 'raw', 'manifest.json'), 'utf8');
+    await fs.lstat(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  const manifestPath = path.join(root, 'raw', 'manifest.json');
+  await assertSafeWikiPath(root, manifestPath);
+  try {
+    const text = readWikiFile(root, manifestPath, 'utf8');
     const data = JSON.parse(text) as SourceManifest;
     if (!data || !Array.isArray(data.files)) {
       return null;

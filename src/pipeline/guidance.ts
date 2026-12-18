@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import type { DomainKind } from '../types';
 import { sha256Hex } from '../util/hash';
 import { DEFAULT_WIKI_SCHEMA_GUIDANCE, DOMAIN_PROFILES, type WikiGuidance } from './prompts';
+import { readWikiFile } from '../util/nativeWikiFs';
 
 export const MAX_WIKI_GUIDANCE_BYTES = 12 * 1024;
 const GENERATED_GUIDANCE_MARKER = /^<!-- openllm-wiki-guidance-sha256: ([a-f0-9]{64}) -->\r?\n/;
@@ -16,7 +17,7 @@ function isUnmodifiedGeneratedGuidance(content: string): boolean {
   return Boolean(match && sha256Hex(content.replace(GENERATED_GUIDANCE_MARKER, '')) === match[1]);
 }
 
-async function readGuidanceFile(filePath: string, fallback: string): Promise<string> {
+async function readGuidanceFile(root: string, filePath: string, fallback: string): Promise<string> {
   let stat;
   try {
     stat = await fs.lstat(filePath);
@@ -36,7 +37,7 @@ async function readGuidanceFile(filePath: string, fallback: string): Promise<str
   }
   let content: string;
   try {
-    content = await fs.readFile(filePath, 'utf8');
+    content = readWikiFile(root, filePath, 'utf8');
   } catch (error) {
     throw new Error(`Não foi possível ler ${path.basename(filePath)}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -59,8 +60,8 @@ export async function readWikiGuidance(
   const wikiPath = path.resolve(kbPath);
   const profile = DOMAIN_PROFILES[domain] ?? DOMAIN_PROFILES.general;
   const [schema, purpose] = await Promise.all([
-    readGuidanceFile(path.join(wikiPath, 'schema.md'), DEFAULT_WIKI_SCHEMA_GUIDANCE),
-    readGuidanceFile(path.join(wikiPath, 'purpose.md'), profile.purpose),
+    readGuidanceFile(wikiPath, path.join(wikiPath, 'schema.md'), DEFAULT_WIKI_SCHEMA_GUIDANCE),
+    readGuidanceFile(wikiPath, path.join(wikiPath, 'purpose.md'), profile.purpose),
   ]);
   const localRootName = path.basename(path.resolve(sourceRoot));
   const sanitizedPurpose = purpose.split(sourceRoot).join(localRootName);

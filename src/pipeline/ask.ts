@@ -17,6 +17,8 @@ import { fallbackPages, selectPages, toSourceRefs, type RetrievalPage, type Retr
 import { readManifest } from './rawStore';
 import { patchState, readState } from './state';
 import { appendLogEntry, composePageFile, labelsFor, regenerateIndex } from './writer';
+import { assertSafeManagedWiki, assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
+import { makeWikiDirectory } from '../util/nativeWikiFs';
 
 export interface AskWikiParams {
   kbPath: string;
@@ -62,6 +64,7 @@ async function loadRetrievalPages(kbPath: string): Promise<{ pages: RetrievalPag
  */
 export async function askWiki(params: AskWikiParams): Promise<AskWikiResult> {
   const kbAbs = path.resolve(params.kbPath);
+  await assertSafeManagedWiki(kbAbs);
   const question = collapseWhitespace(params.question ?? '');
   if (!question) {
     throw new Error('Digite uma pergunta para consultar a wiki.');
@@ -148,6 +151,7 @@ function sanitizeHeading(value: string): string {
  */
 export async function saveQueryAnswer(params: SaveAnswerParams): Promise<SavedAnswer> {
   const kbAbs = path.resolve(params.kbPath);
+  await assertSafeManagedWiki(kbAbs);
   const now = params.now ?? new Date();
   const date = isoDate(now);
   const nowIso = isoDateTime(now);
@@ -279,8 +283,12 @@ export async function saveQueryAnswer(params: SaveAnswerParams): Promise<SavedAn
     body,
   });
   const fileAbs = path.join(kbAbs, relPath);
-  await fs.mkdir(path.dirname(fileAbs), { recursive: true });
-  await fs.writeFile(fileAbs, content, 'utf8');
+  await fs.mkdir(kbAbs, { recursive: true });
+  await assertSafeManagedWiki(kbAbs);
+  await assertSafeWikiPath(kbAbs, fileAbs);
+  makeWikiDirectory(kbAbs, path.dirname(fileAbs), true);
+  await assertSafeWikiPath(kbAbs, fileAbs);
+  await writeWikiFile(kbAbs, fileAbs, content, { exclusive: true });
 
   // Índice e log (append-only), depois grafo/estado.
   await regenerateIndex(kbAbs, now);

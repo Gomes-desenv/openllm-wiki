@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test-and-package:
-    name: Testes e VSIX
+    name: Testes e build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,16 +38,6 @@ jobs:
 
       - name: Build de produção
         run: npm run build:production
-
-      - name: Empacotar VSIX
-        run: npx vsce package --no-dependencies
-
-      - name: Guardar o VSIX como artefato
-        uses: actions/upload-artifact@v4
-        with:
-          name: openllm-wiki-vsix
-          path: openllm-wiki-*.vsix
-          if-no-files-found: error
 
   integration:
     name: Integracao no VS Code ${{ matrix.vscode-version }}
@@ -124,6 +114,19 @@ jobs:
 
       - name: Build de produção
         run: npm run build:production
+
+      - name: Empacotar VSIX nativo da plataforma
+        shell: bash
+        run: |
+          target="$(node -p 'process.platform + "-" + process.arch')"
+          npx vsce package --no-dependencies --target "$target"
+
+      - name: Guardar VSIX nativo como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: openllm-wiki-vsix-${{ matrix.os }}
+          path: openllm-wiki-*.vsix
+          if-no-files-found: error
 
   visual-qa:
     name: Preview visual e responsivo

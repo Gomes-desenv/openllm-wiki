@@ -86,7 +86,7 @@ test('proposal recovery keeps manual edits and rejects changed or added sources'
     beforeSnapshotHash: await hashManagedWikiArtifacts(kb),
     reviewedSources: fingerprints,
   };
-  await saveProposalRecord(stage, record);
+  await saveProposalRecord(kb, stage, record);
   const loaded = await loadProposalRecords(kb, source);
   assert.deepEqual(loaded.proposals, [{ stage, record }]);
   assert.equal(await fs.readFile(join(stage, 'wiki', 'page.md'), 'utf8'), 'manual edit\n');

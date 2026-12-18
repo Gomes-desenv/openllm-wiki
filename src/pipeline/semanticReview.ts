@@ -1,4 +1,3 @@
-import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type { LlmProvider, OutputLanguage, SemanticReviewFinding, SemanticReviewReport } from '../types';
 import { extractJson, isRecord } from '../util/json';
@@ -6,6 +5,7 @@ import { isoDate, isoDateTime } from '../util/text';
 import { appendLogEntry } from './writer';
 import { buildWikiGraph } from './graph';
 import { readManifest } from './rawStore';
+import { assertSafeManagedWiki, assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
 
 const MAX_PAGES = 36;
 const MAX_PAGE_CHARS = 1400;
@@ -80,6 +80,7 @@ function renderReport(report: SemanticReviewReport, language: OutputLanguage): s
 export async function reviewWikiSemantics(options: SemanticReviewOptions): Promise<SemanticReviewReport> {
   if (options.signal?.aborted) throw new Error('Revisão semântica cancelada.');
   const kbPath = path.resolve(options.kbPath);
+  await assertSafeManagedWiki(kbPath);
   const built = await buildWikiGraph(kbPath);
   const manifest = await readManifest(kbPath);
   if (!manifest) throw new Error('Não encontrei raw/manifest.json; gere ou atualize a wiki antes da revisão semântica.');
@@ -129,13 +130,15 @@ export async function reviewWikiSemantics(options: SemanticReviewOptions): Promi
     reviewedSources: selectedSources, omittedSources, findings: valid.findings, warnings, reportPath: '.openllm/semantic-review.md',
   };
   const reportFile = path.join(kbPath, report.reportPath);
-  await fs.mkdir(path.dirname(reportFile), { recursive: true });
-  await fs.writeFile(reportFile, renderReport(report, options.language ?? 'pt-BR'), 'utf8');
+  await assertSafeManagedWiki(kbPath);
+  await assertSafeWikiPath(kbPath, reportFile);
+  await assertSafeWikiPath(kbPath, reportFile);
+  await writeWikiFile(kbPath, reportFile, renderReport(report, options.language ?? 'pt-BR'));
   try {
     await appendLogEntry(kbPath, { date: isoDate(options.now ?? new Date()), operation: 'semantic-review', heading: 'Revisão semântica opcional', bullets: [`${report.findings.length} candidato(s); ${report.reviewedPages.length} páginas; ${report.reviewedSources.length} caminhos de fonte.`, 'Sinais heurísticos; sem validação factual.'], language: options.language });
   } catch {
     report.warnings.push('The append-only operation log could not be updated.');
-    await fs.writeFile(reportFile, renderReport(report, options.language ?? 'pt-BR'), 'utf8');
+    await writeWikiFile(kbPath, reportFile, renderReport(report, options.language ?? 'pt-BR'));
   }
   return report;
 }
