@@ -50,8 +50,8 @@ export async function bundleEntries(entries, outSubdir, options = {}) {
   return outputs;
 }
 
-// Dependências de runtime ficam externas para o Node resolver de node_modules (evita require dinâmico em bundle ESM).
-const DEFAULT_EXTERNAL = ['yaml', 'markdown-it', 'd3-force'];
+// Dependências de runtime e de build ficam externas para serem resolvidas por node_modules.
+const DEFAULT_EXTERNAL = ['yaml', 'markdown-it', 'd3-force', 'esbuild'];
 
 export async function buildUnitTests({ clean = true } = {}) {
   if (clean) rmSync(OUT_DIR, { recursive: true, force: true });

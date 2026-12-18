@@ -1,7 +1,7 @@
 # Documentação do OpenLLM Wiki
 
 <p>
-  <img src="https://img.shields.io/badge/OpenLLM%20Wiki-v0.1.0-38bdf8?style=flat-square" alt="OpenLLM Wiki v0.1.0" />
+  <img src="https://img.shields.io/badge/OpenLLM%20Wiki-v0.3.0-38bdf8?style=flat-square" alt="OpenLLM Wiki v0.3.0" />
   <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square" alt="Licença MIT" />
   <img src="https://img.shields.io/badge/idioma-pt--BR-8b5cf6?style=flat-square" alt="Idioma pt-BR" />
 </p>

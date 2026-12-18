@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { build as buildWithEsbuild } from 'esbuild';
 import { applyManagedWikiArtifacts, hashManagedWikiArtifacts, recoverInterruptedWikiApply } from '../../src/pipeline/wikiApply';
 import { createWikiUpdateDiff, sourcesWithinTwoConnections } from '../../src/pipeline/wikiDiff';
 import {
@@ -247,12 +248,14 @@ test('interrupted application recovers across processes without overwriting late
   const repo = process.env.OPENLLM_REPO_ROOT;
   assert.ok(repo);
   const worker = join(root, 'crash-worker.cjs');
-  const build = spawnSync(process.execPath, [
-    join(repo, 'node_modules', 'esbuild', 'bin', 'esbuild'),
-    join(repo, 'test', 'fixtures', 'wiki-apply-crash-worker.ts'),
-    '--bundle', '--platform=node', '--format=cjs', `--outfile=${worker}`,
-  ], { encoding: 'utf8' });
-  assert.equal(build.status, 0, build.stderr);
+  await buildWithEsbuild({
+    entryPoints: [join(repo, 'test', 'fixtures', 'wiki-apply-crash-worker.ts')],
+    outfile: worker,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    logLevel: 'silent',
+  });
 
   for (const mode of ['backup', 'install', 'conflict', 'recovery-lock', 'committed']) {
     const live = join(root, mode);
