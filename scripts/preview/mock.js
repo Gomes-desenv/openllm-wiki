@@ -865,6 +865,15 @@
         }, 150);
         break;
       }
+      case 'closeWiki': {
+        window.setTimeout(() => {
+          post({ type: 'wikiUpdated', kb: null, pages: [], graph: { nodes: [], edges: [], generatedAt: now } });
+          post({ type: 'tab', tab: 'wikis' });
+          post({ type: 'notice', kind: 'success', message: 'Wiki fechada. Escolha outra wiki ou analise uma nova pasta.' });
+          post({ type: 'activity', id: 'closeWiki', done: true });
+        }, 400);
+        break;
+      }
       case 'openInEditor':
       case 'openExternal':
       case 'openKbFolder':

@@ -8,6 +8,9 @@
  */
 import type {
   AskResponsePayload,
+  AskCoverage,
+  AskEvidenceRef,
+  AskMode,
   AskSourceRef,
   DomainKind,
   ExtToWebview,
@@ -15,6 +18,7 @@ import type {
   KbInfo,
   LintReport,
   NoticeAction,
+  WebviewToExt,
   SemanticReviewUiState,
   OutputLanguage,
   PageType,
@@ -30,7 +34,9 @@ import type {
   WikiPageContent,
   WikiLibraryItem,
   WikiPageMeta,
-  WikiUpdateDiff
+  VersionCompareResult,
+  WikiUpdateDiff,
+  WikiVersionsState
 } from '../types';
 import { getVsCodeApi, onExtensionMessage, postToExtension } from './api';
 import {
@@ -77,6 +83,14 @@ interface AskUiState {
   sources: AskSourceRef[];
   savedPath: string | null;
   error: string | null;
+  mode: AskMode;
+  coverage: AskCoverage;
+  evidence: AskEvidenceRef[];
+  integrating: boolean;
+  integratedPaths: string[];
+  /** Clique em "Buscar nos arquivos": enviado → extensão confirmou e aguarda autorização. */
+  codeSearch: 'idle' | 'requested' | 'awaiting-consent';
+  codeSearchError: string | null;
 }
 
 interface ModelsUiState {
@@ -118,6 +132,8 @@ interface UiState {
   semanticReview: SemanticReviewUiState | null;
   updateDiff: WikiUpdateDiff | null;
   updateDiffDismissed: boolean;
+  versions: WikiVersionsState;
+  compare: { from: string; to: string; result: VersionCompareResult | null; loading: boolean };
   sourceChanges: SourceChangesPending;
   overlayResult: RunResult | null;
   models: ModelsUiState;
@@ -191,7 +207,14 @@ function emptyAskUi(): AskUiState {
     answer: null,
     sources: [],
     savedPath: null,
-    error: null
+    error: null,
+    mode: 'wiki',
+    coverage: 'unknown',
+    evidence: [],
+    integrating: false,
+    integratedPaths: [],
+    codeSearch: 'idle',
+    codeSearchError: null
   };
 }
 
@@ -352,7 +375,10 @@ function askFromPayload(payload: AskResponsePayload, open: boolean): AskUiState 
     answer: payload.answer ?? null,
     sources: payload.sources ?? [],
     savedPath: payload.savedPath ?? null,
-    error: payload.phase === 'error' ? payload.error || 'Não foi possível responder agora.' : null
+    error: payload.phase === 'error' ? payload.error || 'Não foi possível responder agora.' : null,
+    mode: payload.mode ?? 'wiki',
+    coverage: payload.coverage ?? 'unknown',
+    evidence: payload.evidence ?? []
   };
 }
 
@@ -373,6 +399,38 @@ function getFocusable(container: HTMLElement): HTMLElement[] {
 }
 
 const MODAL_BACKDROP_ACTIONS = new Set(['ask-backdrop', 'lint-backdrop', 'result-backdrop']);
+
+/**
+ * Ações em que o usuário espera a extensão: o webview liga o indicador de
+ * carregamento no clique e a extensão o desliga (`activity` com `done`).
+ * `yieldsToRun`: a barra de progresso da execução assume quando ela começa.
+ */
+const TRACKED_ACTIONS: Record<string, { label: string; yieldsToRun?: boolean }> = {
+  reviewSourceChanges: { label: 'Preparando a revisão das mudanças…', yieldsToRun: true },
+  applyWikiUpdate: { label: 'Aplicando as mudanças na wiki…' },
+  editWikiUpdate: { label: 'Abrindo a proposta para edição…' },
+  rejectWikiUpdate: { label: 'Descartando a proposta…' },
+  createVersion: { label: 'Salvando a versão da wiki…' },
+  restoreVersion: { label: 'Restaurando a versão (confirme no VS Code)…' },
+  refreshWikiLibrary: { label: 'Atualizando a biblioteca de wikis…' },
+  closeWiki: { label: 'Fechando a wiki…' },
+  removeWikiLibraryItem: { label: 'Removendo da biblioteca…' },
+  openWikiLibraryItem: { label: 'Abrindo a wiki…' },
+  semanticReview: { label: 'Iniciando a revisão semântica…' },
+  startRun: { label: 'Preparando a análise…', yieldsToRun: true },
+  generateWiki: { label: 'Escolha a pasta para gerar a wiki…', yieldsToRun: true },
+  chooseOutputRoot: { label: 'Escolha a pasta central no VS Code…' },
+  cancelRun: { label: 'Cancelando a execução…' },
+};
+const ACTIVITY_TIMEOUT_MS = 180_000;
+
+interface ActivityEntry {
+  label: string;
+  startedAt: number;
+  button: HTMLElement | null;
+  buttonHtml: string;
+  timer: number;
+}
 
 /* -------------------------------------------------------------------------- */
 /*                                  OpenLlmApp                                   */
@@ -396,6 +454,7 @@ export class OpenLlmApp {
   private wikiLayoutEl!: HTMLElement;
   private wikiScrimEl!: HTMLElement;
   private graphRootEl!: HTMLElement;
+  private versionBarEl!: HTMLElement;
   private askOverlayEl!: HTMLElement;
   private resultOverlayEl!: HTMLElement;
   private lintOverlayEl!: HTMLElement;
@@ -415,6 +474,10 @@ export class OpenLlmApp {
   private lintReturnFocus: HTMLElement | null = null;
   private overlayReturnFocus: HTMLElement | null = null;
   private graphSettingsPersistTimer: number | null = null;
+  private codeSearchAckTimer: number | undefined;
+  private readonly activities = new Map<string, ActivityEntry>();
+  private activityEl: HTMLElement | null = null;
+  private activityTicker: number | undefined;
 
   constructor() {
     const root = document.getElementById('root');
@@ -455,6 +518,7 @@ export class OpenLlmApp {
           </section>
           <section class="view view-graph" id="view-graph" role="tabpanel" aria-labelledby="tab-graph" hidden>
             <div class="graph-root" id="graph-root"></div>
+            <div class="version-bar" id="version-bar" role="toolbar" aria-label="Versões da wiki"></div>
           </section>
           <section class="view view-result" id="view-result" role="tabpanel" aria-labelledby="tab-result" hidden></section>
           <section class="view view-wikis" id="view-wikis" role="tabpanel" aria-labelledby="tab-wikis" hidden></section>
@@ -463,6 +527,7 @@ export class OpenLlmApp {
         <div id="ask-overlay"></div>
         <div id="result-overlay"></div>
         <div id="lint-overlay"></div>
+        <div class="activity-dock" id="activity-dock" role="status" aria-live="polite" hidden></div>
         <div class="toasts" id="toasts" aria-live="polite" aria-relevant="additions"></div>
       </div>
       <div class="splash" id="splash" role="status" aria-live="polite">
@@ -488,10 +553,12 @@ export class OpenLlmApp {
     this.wikiLayoutEl = this.root.querySelector('#wiki-layout') as HTMLElement;
     this.wikiScrimEl = this.root.querySelector('#wiki-scrim') as HTMLElement;
     this.graphRootEl = this.root.querySelector('#graph-root') as HTMLElement;
+    this.versionBarEl = this.root.querySelector('#version-bar') as HTMLElement;
     this.askOverlayEl = this.root.querySelector('#ask-overlay') as HTMLElement;
     this.resultOverlayEl = this.root.querySelector('#result-overlay') as HTMLElement;
     this.lintOverlayEl = this.root.querySelector('#lint-overlay') as HTMLElement;
     this.toastsEl = this.root.querySelector('#toasts') as HTMLElement;
+    this.activityEl = this.root.querySelector('#activity-dock') as HTMLElement | null;
     this.buildStaticShell();
   }
 
@@ -505,10 +572,16 @@ export class OpenLlmApp {
         </div>
       </div>
       <div class="kb-context" id="kb-context">
-        <span class="kb-icon">${icon('folder', 15)}</span>
-        <div class="kb-context-text">
-          <span class="kb-name" id="kb-name"></span>
-          <span class="kb-meta" id="kb-meta"></span>
+        <button type="button" class="kb-context-main" id="kb-context-main" data-action="kb-home">
+          <span class="kb-icon">${icon('folder', 15)}</span>
+          <span class="kb-context-text">
+            <span class="kb-name" id="kb-name"></span>
+            <span class="kb-meta" id="kb-meta"></span>
+          </span>
+        </button>
+        <div class="kb-context-actions">
+          <button type="button" class="kb-chip-btn" data-action="show-wikis" title="Trocar de wiki ou analisar outra pasta" aria-label="Trocar de wiki">${icon('list', 13)}<span class="btn-label">Trocar</span></button>
+          <button type="button" class="kb-chip-btn kb-chip-close" id="kb-close-btn" data-action="close-wiki" title="Fechar esta wiki" aria-label="Fechar wiki">${icon('close', 13)}</button>
         </div>
       </div>
       <div class="topbar-actions">
@@ -629,7 +702,7 @@ export class OpenLlmApp {
 
     switch (action) {
       case 'generate-wiki':
-        postToExtension({ type: 'generateWiki' });
+        this.sendAction({ type: 'generateWiki' }, actionEl);
         break;
       case 'open-settings':
       case 'open-settings-from-empty':
@@ -658,11 +731,36 @@ export class OpenLlmApp {
       case 'save-answer':
         this.saveAnswer();
         break;
+      case 'integrate-answer':
+        this.integrateAnswer();
+        break;
+      case 'version-save':
+        this.sendAction({ type: 'createVersion' }, actionEl);
+        break;
+      case 'version-step': {
+        const list = this.state.versions.versions;
+        const index = list.findIndex((v) => v.version === this.state.compare.from);
+        const next = list[index + (actionEl.dataset.dir === 'older' ? 1 : -1)];
+        if (next) this.requestCompare(next.version, this.state.compare.to || 'current');
+        break;
+      }
+      case 'version-diff':
+        if (this.state.compare.result) this.openCompareDiff(this.state.compare.result);
+        break;
+      case 'version-restore':
+        if (this.state.compare.from) this.sendAction({ type: 'restoreVersion', version: this.state.compare.from }, actionEl);
+        break;
+      case 'version-exit':
+        this.exitCompare();
+        break;
+      case 'ask-with-code':
+        this.submitAsk('code');
+        break;
       case 'run-or-cancel':
         this.toggleRunOrCancel();
         break;
       case 'cancel-run':
-        postToExtension({ type: 'cancelRun' });
+        this.sendAction({ type: 'cancelRun' }, actionEl);
         break;
       case 'retry-run':
         this.requestRun(false);
@@ -690,12 +788,12 @@ export class OpenLlmApp {
         break;
       }
       case 'refresh-wiki-library':
-        postToExtension({ type: 'refreshWikiLibrary' });
+        this.sendAction({ type: 'refreshWikiLibrary' }, actionEl);
         break;
       case 'remove-library-item': {
         const kbPath = actionEl.dataset.kbPath || '';
         if (kbPath) {
-          postToExtension({ type: 'removeWikiLibraryItem', kbPath });
+          this.sendAction({ type: 'removeWikiLibraryItem', kbPath }, actionEl);
         }
         break;
       }
@@ -710,13 +808,26 @@ export class OpenLlmApp {
         break;
       }
       case 'browse-output-root':
-        postToExtension({ type: 'chooseOutputRoot' });
+        this.sendAction({ type: 'chooseOutputRoot' }, actionEl);
         break;
       case 'show-wikis':
         this.setTab('wikis');
         break;
+      case 'kb-home':
+        if (this.state.kb) {
+          this.setTab('wiki');
+          this.openOverview();
+        } else {
+          this.setTab('wikis');
+        }
+        break;
+      case 'close-wiki':
+        if (this.state.kb) {
+          this.sendAction({ type: 'closeWiki' }, actionEl);
+        }
+        break;
       case 'queue-run':
-        postToExtension({ type: 'startRun' });
+        this.sendAction({ type: 'startRun' }, actionEl);
         break;
       case 'cancel-queued-run': {
         const id = actionEl.dataset.queueId || '';
@@ -787,7 +898,7 @@ export class OpenLlmApp {
         this.closeLint();
         break;
       case 'semantic-review-start':
-        postToExtension({ type: 'semanticReview' });
+        this.sendAction({ type: 'semanticReview' }, actionEl);
         break;
       case 'semantic-review-cancel':
         postToExtension({ type: 'cancelSemanticReview' });
@@ -802,21 +913,21 @@ export class OpenLlmApp {
         this.closeUpdateDiff();
         break;
       case 'review-source-changes':
-        postToExtension({ type: 'reviewSourceChanges' });
+        this.sendAction({ type: 'reviewSourceChanges' }, actionEl);
         break;
       case 'update-diff-apply': {
         const proposalId = actionEl.dataset.proposalId || '';
-        if (proposalId) postToExtension({ type: 'applyWikiUpdate', proposalId });
+        if (proposalId) this.sendAction({ type: 'applyWikiUpdate', proposalId }, actionEl);
         break;
       }
       case 'update-diff-edit': {
         const proposalId = actionEl.dataset.proposalId || '';
-        if (proposalId) postToExtension({ type: 'editWikiUpdate', proposalId });
+        if (proposalId) this.sendAction({ type: 'editWikiUpdate', proposalId }, actionEl);
         break;
       }
       case 'update-diff-reject': {
         const proposalId = actionEl.dataset.proposalId || '';
-        if (proposalId) postToExtension({ type: 'rejectWikiUpdate', proposalId });
+        if (proposalId) this.sendAction({ type: 'rejectWikiUpdate', proposalId }, actionEl);
         break;
       }
       case 'semantic-open-page': {
@@ -849,7 +960,7 @@ export class OpenLlmApp {
       case 'open-library-item': {
         const kbPath = actionEl.dataset.kbPath || '';
         if (kbPath) {
-          postToExtension({ type: 'openWikiLibraryItem', kbPath });
+          this.sendAction({ type: 'openWikiLibraryItem', kbPath }, actionEl);
         }
         break;
       }
@@ -983,6 +1094,15 @@ export class OpenLlmApp {
     }
     if (target.dataset.setting === 'outputLanguage') {
       this.onRootInput(e);
+      return;
+    }
+    if (target.id === 'version-from') {
+      if (target.value) this.requestCompare(target.value, this.state.compare.to || 'current');
+      else this.exitCompare();
+      return;
+    }
+    if (target.id === 'version-to') {
+      this.requestCompare(this.state.compare.from, target.value || 'current');
     }
   }
 
@@ -1149,10 +1269,24 @@ export class OpenLlmApp {
         this.handleLint(message.report);
         break;
       case 'semanticReview':
+        this.endActivity('semanticReview');
         this.state.semanticReview = message.state;
         this.renderLintOverlay();
         break;
       case 'wikiUpdateDiff':
+        this.endActivity('reviewSourceChanges');
+        if (message.diff.kind === 'answer') {
+          this.state.ask.integrating = false;
+          if (this.state.ask.open) this.renderAsk();
+          if (!message.diff.proposalId) {
+            if (this.state.updateDiff?.kind === 'answer') {
+              this.state.updateDiff = null;
+              this.state.updateDiffDismissed = false;
+              this.renderLintOverlay();
+            }
+            break;
+          }
+        }
         this.state.updateDiff = message.diff;
         this.state.updateDiffDismissed = false;
         this.renderLintOverlay();
@@ -1165,6 +1299,20 @@ export class OpenLlmApp {
         break;
       case 'ask':
         this.handleAskPayload(message.payload);
+        break;
+      case 'activity':
+        if (message.done) this.endActivity(message.id);
+        else this.beginActivity(message.id, message.label || 'Processando…', null);
+        break;
+      case 'codeSearchStatus':
+        this.handleCodeSearchStatus(message.status, message.error);
+        break;
+      case 'versions':
+        this.state.versions = message.state || { versions: [], latest: null, dirty: false };
+        this.renderVersionBar();
+        break;
+      case 'versionCompare':
+        this.handleVersionCompare(message.result, message.showDiff === true);
         break;
       case 'tab':
         this.handleTabMessage(message.tab, message.pagePath, message.openAsk);
@@ -1183,6 +1331,12 @@ export class OpenLlmApp {
             this.state.testStatus = { state: 'error', message: message.message };
             if (this.state.currentTab === 'settings') {
               this.renderSettings(false);
+            }
+          }
+          if (this.state.ask.integrating) {
+            this.state.ask.integrating = false;
+            if (this.state.ask.open && !this.state.ask.saving) {
+              this.renderAsk();
             }
           }
           if (this.state.ask.saving) {
@@ -1227,6 +1381,8 @@ export class OpenLlmApp {
       semanticReview: null,
       updateDiff: null,
       updateDiffDismissed: false,
+      versions: { versions: [], latest: null, dirty: false },
+      compare: { from: '', to: 'current', result: null, loading: false },
       sourceChanges: { changedPaths: [], reviewQueued: false, reviewPending: false },
       overlayResult: null,
       models: { provider: null, loading: false, list: [], error: null },
@@ -1309,6 +1465,10 @@ export class OpenLlmApp {
       this.state.wikiQuery = '';
       this.state.ask = emptyAskUi();
       this.state.lint = null;
+      this.state.versions = { versions: [], latest: null, dirty: false };
+      this.state.compare = { from: '', to: 'current', result: null, loading: false };
+      this.graphView?.setComparison(null);
+      this.renderVersionBar();
       this.renderAsk();
       this.renderLintOverlay();
       if (newKbPath && this.state.currentTab === 'wiki') {
@@ -1323,7 +1483,10 @@ export class OpenLlmApp {
     this.updateHeader();
     this.updateTabs();
     this.ensureGraphView();
-    this.graphView?.setData(this.state.graph, this.state.pages);
+    this.graphView?.setData(this.graphDataForView(), this.state.pages);
+    if (!kbChanged && this.state.compare.result) {
+      this.requestCompare(this.state.compare.from, this.state.compare.to);
+    }
 
     if (this.state.currentTab === 'wiki') {
       this.renderWikiSidebar();
@@ -1340,6 +1503,12 @@ export class OpenLlmApp {
 
   private handleRun(run: RunState): void {
     const prevStatus = this.state.run?.status ?? 'idle';
+    if (run?.status === 'running') {
+      // A barra de progresso da execução assume a partir daqui.
+      for (const [id, spec] of Object.entries(TRACKED_ACTIONS)) if (spec.yieldsToRun) this.endActivity(id);
+    } else {
+      this.endActivity('cancelRun');
+    }
     this.state.run = run ?? emptyRun();
     if (run?.result) {
       this.state.result = run.result;
@@ -1524,8 +1693,10 @@ export class OpenLlmApp {
       }
     } else if (tab === 'graph') {
       this.ensureGraphView();
-      this.graphView?.setData(this.state.graph, this.state.pages);
+      this.graphView?.setData(this.graphDataForView(), this.state.pages);
       this.graphView?.onShown();
+      if (this.state.kb) postToExtension({ type: 'listVersions' });
+      this.renderVersionBar();
     } else if (tab === 'result') {
       this.renderResult();
     } else if (tab === 'wikis') {
@@ -1737,13 +1908,20 @@ export class OpenLlmApp {
     if (nameEl && metaEl && ctx) {
       if (kb) {
         ctx.classList.remove('is-empty');
-        nameEl.textContent = kb.name || kb.sourceFolderName || 'Wiki';
+        const name = kb.name || kb.sourceFolderName || 'Wiki';
+        nameEl.textContent = name;
         const pageCount = this.state.pages.length;
         metaEl.textContent = `${kb.sourceFolderName || ''} · ${pageCount} ${pageCount === 1 ? 'página' : 'páginas'}`;
+        const main = ctx.querySelector('#kb-context-main') as HTMLElement | null;
+        main?.setAttribute('title', `Wiki analisada: ${name} — clique para abrir a visão geral`);
+        main?.setAttribute('aria-label', `Abrir a visão geral da wiki ${name}`);
       } else {
         ctx.classList.add('is-empty');
         nameEl.textContent = 'Nenhuma wiki aberta';
-        metaEl.textContent = 'Escolha uma pasta para começar';
+        metaEl.textContent = 'Clique para escolher ou analisar uma pasta';
+        const main = ctx.querySelector('#kb-context-main') as HTMLElement | null;
+        main?.setAttribute('title', 'Abrir a biblioteca de wikis');
+        main?.setAttribute('aria-label', 'Nenhuma wiki aberta. Abrir a biblioteca de wikis.');
       }
     }
 
@@ -2071,7 +2249,7 @@ export class OpenLlmApp {
           </div>
           <div class="page-actions">
             <button type="button" class="btn btn-ghost btn-sm" data-action="edit-current-page">${icon('edit', 14)}<span>Editar no VS Code</span></button>
-            <button type="button" class="btn btn-ghost btn-sm" data-action="view-in-graph">${icon('graph', 14)}<span>Ver no grafo</span></button>
+            <button type="button" class="btn btn-sm btn-graph-jump" data-action="view-in-graph" title="Abrir o grafo destacando esta página">${icon('graph', 14)}<span>Ver no grafo</span></button>
           </div>
         </header>
         ${
@@ -2171,9 +2349,30 @@ export class OpenLlmApp {
     this.askReturnFocus = null;
   }
 
-  private submitAsk(): void {
-    const question = this.state.ask.question.trim();
+  private submitAsk(mode: AskMode = 'wiki'): void {
+    const question = (mode === 'code' ? this.state.ask.answeredQuestion || this.state.ask.question : this.state.ask.question).trim();
     if (!question || this.state.ask.loading) {
+      return;
+    }
+    if (mode === 'code') {
+      if (this.state.ask.codeSearch !== 'idle') {
+        return;
+      }
+      // A extensão pede autorização antes; a resposta atual fica visível até o carregamento começar.
+      this.state.ask.codeSearch = 'requested';
+      this.state.ask.codeSearchError = null;
+      this.renderAsk();
+      window.clearTimeout(this.codeSearchAckTimer);
+      this.codeSearchAckTimer = window.setTimeout(() => {
+        if (this.state.ask.codeSearch !== 'requested') {
+          return;
+        }
+        this.state.ask.codeSearch = 'idle';
+        this.state.ask.codeSearchError =
+          'A extensão não respondeu. Se você acabou de instalar ou atualizar o OpenLLM Wiki, recarregue a janela (Ctrl+Shift+P → “Developer: Reload Window”) e tente de novo.';
+        this.renderAsk();
+      }, 5000);
+      postToExtension({ type: 'askWithCode', question });
       return;
     }
     this.state.ask.answeredQuestion = question;
@@ -2189,6 +2388,23 @@ export class OpenLlmApp {
       input?.focus({ preventScroll: true });
     }, 20);
     postToExtension({ type: 'ask', question });
+  }
+
+  private handleCodeSearchStatus(status: 'received' | 'cancelled' | 'error', error?: string): void {
+    window.clearTimeout(this.codeSearchAckTimer);
+    const ask = this.state.ask;
+    if (status === 'received') {
+      if (ask.codeSearch === 'requested') {
+        ask.codeSearch = 'awaiting-consent';
+      }
+    } else {
+      ask.codeSearch = 'idle';
+      ask.codeSearchError = status === 'error' ? error || 'Não foi possível iniciar a busca nos arquivos.' : null;
+      if (status === 'cancelled') {
+        this.showToast('info', 'Busca nos arquivos cancelada.');
+      }
+    }
+    this.renderAsk();
   }
 
   private handleAskPayload(payload: AskResponsePayload): void {
@@ -2209,9 +2425,22 @@ export class OpenLlmApp {
       answer: payload.phase === 'done' ? payload.answer ?? '' : null,
       sources: payload.phase === 'done' ? payload.sources ?? [] : [],
       savedPath: payload.savedPath !== undefined ? payload.savedPath ?? null : payload.phase === 'done' ? null : current.savedPath,
-      error: payload.phase === 'error' ? payload.error || 'Não foi possível responder agora.' : null
+      error: payload.phase === 'error' ? payload.error || 'Não foi possível responder agora.' : null,
+      mode: payload.mode ?? 'wiki',
+      coverage: payload.phase === 'done' ? payload.coverage ?? 'unknown' : 'unknown',
+      evidence: payload.phase === 'done' ? payload.evidence ?? [] : [],
+      integrating: payload.phase === 'done' && payload.savedPath !== undefined ? false : current.integrating && payload.phase !== 'loading',
+      integratedPaths: payload.integratedPaths ?? (payload.savedPath !== undefined ? current.integratedPaths : []),
+      codeSearch: payload.savedPath !== undefined ? current.codeSearch : 'idle',
+      codeSearchError: payload.savedPath !== undefined ? current.codeSearchError : null
     };
+    if (payload.savedPath === undefined) {
+      window.clearTimeout(this.codeSearchAckTimer);
+    }
     if (payload.phase === 'loading') {
+      merged.answer = null;
+      merged.sources = [];
+      merged.savedPath = null;
       merged.saving = current.saving;
     }
     if (payload.savedPath !== undefined) {
@@ -2224,6 +2453,9 @@ export class OpenLlmApp {
       merged.error = null;
       merged.question = current.question || payload.question || '';
       merged.answeredQuestion = current.answeredQuestion || payload.question || '';
+      merged.mode = payload.mode ?? current.mode;
+      merged.coverage = payload.coverage ?? current.coverage;
+      merged.evidence = payload.evidence ?? current.evidence;
     }
     this.state.ask = merged;
     if (wasOpen || payload.savedPath !== undefined) {
@@ -2256,6 +2488,60 @@ export class OpenLlmApp {
     });
   }
 
+  private integrateAnswer(): void {
+    const ask = this.state.ask;
+    if (!ask.answer || ask.loading || ask.integrating || ask.integratedPaths.length) {
+      return;
+    }
+    ask.integrating = true;
+    this.renderAsk();
+    postToExtension({ type: 'integrateAnswer', question: ask.answeredQuestion || ask.question, answer: ask.answer });
+  }
+
+  private codeSearchButtonHtml(variant: 'ghost' | 'primary' | 'cta'): string {
+    const state = this.state.ask.codeSearch;
+    const busy = state !== 'idle';
+    const label = state === 'requested' ? 'Iniciando busca…' : state === 'awaiting-consent' ? 'Aguardando sua autorização…' : 'Buscar nos arquivos do projeto';
+    const cls = variant === 'ghost' ? 'btn btn-ghost btn-sm' : variant === 'cta' ? 'btn btn-primary ask-code-cta-btn' : 'btn btn-primary btn-sm';
+    return `<button type="button" class="${cls}" data-action="ask-with-code" ${busy ? 'disabled aria-busy="true"' : ''} title="Lê trechos dos arquivos atuais do projeto, sem executar nada, e pede autorização antes de enviar ao provedor">${busy ? icon('spinner', variant === 'cta' ? 16 : 14, 'spin') : icon('search', variant === 'cta' ? 16 : 14)}<span>${label}</span></button>`;
+  }
+
+  private codeSearchStatusHtml(): string {
+    const ask = this.state.ask;
+    if (ask.codeSearchError) {
+      return `<div class="ask-code-cta-status ask-code-cta-error" role="alert">${icon('alert', 13)}<span>${esc(ask.codeSearchError)}</span></div>`;
+    }
+    if (ask.codeSearch === 'awaiting-consent') {
+      return `<div class="ask-code-cta-status" role="status" aria-live="polite">${icon('shield', 13)}<span>Confirme na janela do VS Code para iniciar a busca.</span></div>`;
+    }
+    return '';
+  }
+
+  private codeSearchCtaHtml(coverage: AskCoverage | 'error'): string {
+    const title = coverage === 'insufficient' ? 'A wiki não tem esta resposta' : coverage === 'error' ? 'Tente buscar direto no projeto' : 'A wiki responde só em parte';
+    const text = coverage === 'error'
+      ? 'A consulta à wiki falhou, mas a resposta pode estar nos arquivos do projeto.'
+      : 'A resposta pode estar nos arquivos do projeto. A busca lê o código e a documentação atuais, sem executar nada, e responde citando <code>arquivo:linha</code>.';
+    return `<div class="ask-code-cta" role="note">
+        <div class="ask-code-cta-text">${icon('alert', 16)}<div><strong>${esc(title)}</strong><span>${text}</span></div></div>
+        ${this.codeSearchButtonHtml('cta')}
+        ${this.codeSearchStatusHtml()}
+      </div>`;
+  }
+
+  private askCoverageHtml(ask: AskUiState): string {
+    if (ask.mode === 'wiki' && (ask.coverage === 'partial' || ask.coverage === 'insufficient')) {
+      return this.codeSearchCtaHtml(ask.coverage);
+    }
+    if (ask.mode === 'code') {
+      const text = ask.integratedPaths.length || ask.savedPath
+        ? 'Descoberta registrada na wiki.'
+        : 'Resposta montada a partir dos arquivos do projeto. Revise e use “Integrar na wiki” para colocar esta descoberta nas páginas certas.';
+      return `<div class="ask-coverage" role="note">${icon('sparkle', 14)}<span>${esc(text)}</span></div>`;
+    }
+    return '';
+  }
+
   private askSuggestions(): string[] {
     const fromResult = this.state.run.result?.suggestedQuestions || this.state.result?.suggestedQuestions || [];
     return Array.from(new Set(fromResult.filter((q) => typeof q === 'string' && q.trim().length > 0))).slice(0, 4);
@@ -2280,26 +2566,51 @@ export class OpenLlmApp {
 
     let answerHtml = '';
     if (ask.loading) {
-      answerHtml = `<div class="ask-loading" role="status" aria-live="polite"><span class="state-spinner">${icon('spinner', 22, 'spin')}</span><div><strong>Consultando a wiki…</strong><span>Buscando páginas relevantes e pedindo uma resposta com citações ao modelo.</span></div></div>`;
+      answerHtml = ask.mode === 'code'
+        ? `<div class="ask-loading" role="status" aria-live="polite"><span class="state-spinner">${icon('spinner', 22, 'spin')}</span><div><strong>Buscando nos arquivos do projeto…</strong><span>Localizando trechos relacionados e as funções que eles chamam, e pedindo uma explicação com <code>arquivo:linha</code>.</span></div></div>`
+        : `<div class="ask-loading" role="status" aria-live="polite"><span class="state-spinner">${icon('spinner', 22, 'spin')}</span><div><strong>Consultando a wiki…</strong><span>Buscando páginas relevantes e pedindo uma resposta com citações ao modelo.</span></div></div>`;
     } else if (ask.error) {
       answerHtml = `<div class="ask-error" role="alert">${icon('alert', 18)}<div><strong>Não foi possível responder</strong><span>${esc(ask.error)}</span></div></div>`;
+      if (ask.mode === 'wiki' && ask.answeredQuestion) {
+        answerHtml += this.codeSearchCtaHtml('error');
+      }
     } else if (ask.answer !== null) {
       const sourcesHtml = ask.sources.length
         ? `<div class="ask-sources"><span class="mini-label">Fontes consultadas</span><div class="chip-row">${ask.sources
             .map((s) => `<button type="button" class="source-chip" data-action="open-page" data-page-path="${esc(s.path)}" title="Abrir página">${icon('file', 12)}<span>${esc(s.title)}</span></button>`)
             .join('')}</div></div>`
         : '';
-      const savedHtml = ask.savedPath
-        ? `<div class="saved-note">${icon('check', 14)}<span>Salva em <code>${esc(ask.savedPath)}</code></span><button type="button" class="btn btn-ghost btn-xs" data-action="open-page" data-page-path="${esc(ask.savedPath)}">Abrir página</button></div>`
-        : `<button type="button" class="btn btn-primary btn-sm" id="btn-save-answer" data-action="save-answer" ${ask.saving ? 'disabled' : ''}>${ask.saving ? icon('spinner', 14, 'spin') : icon('book', 14)}<span>${ask.saving ? 'Salvando…' : 'Salvar na wiki'}</span></button>`;
+      const busy = ask.saving || ask.integrating;
+      const savedHtml = ask.integratedPaths.length
+        ? `<div class="saved-note">${icon('check', 14)}<span>Integrada em</span>${ask.integratedPaths
+            .map((p) => `<button type="button" class="btn btn-ghost btn-xs" data-action="open-page" data-page-path="${esc(p)}">${esc(p.replace(/^wiki\//, ''))}</button>`)
+            .join('')}</div>`
+        : ask.savedPath
+          ? `<div class="saved-note">${icon('check', 14)}<span>Salva em <code>${esc(ask.savedPath)}</code></span><button type="button" class="btn btn-ghost btn-xs" data-action="open-page" data-page-path="${esc(ask.savedPath)}">Abrir página</button></div>`
+          : `<button type="button" class="btn btn-primary btn-sm" id="btn-integrate-answer" data-action="integrate-answer" ${busy ? 'disabled' : ''} title="O modelo indica em quais páginas e seções existentes a resposta deve entrar; você revisa o diff antes de gravar">${ask.integrating ? icon('spinner', 14, 'spin') : icon('book', 14)}<span>${ask.integrating ? 'Preparando prévia…' : 'Integrar na wiki'}</span></button>
+             <button type="button" class="btn btn-ghost btn-sm" id="btn-save-answer" data-action="save-answer" ${busy ? 'disabled' : ''} title="Arquiva a resposta como página separada em wiki/queries/">${ask.saving ? icon('spinner', 14, 'spin') : icon('file', 14)}<span>${ask.saving ? 'Salvando…' : 'Salvar como consulta'}</span></button>`;
+      const coverageHtml = this.askCoverageHtml(ask);
+      const evidenceHtml = ask.mode === 'code' && ask.evidence.length
+        ? `<div class="ask-sources"><span class="mini-label">Trechos analisados</span><div class="chip-row">${ask.evidence
+            .map((e) => `<span class="source-chip" title="${esc(e.kind)}">${icon('file', 12)}<span>${esc(`${e.path}:${e.startLine}-${e.endLine}`)}</span></span>`)
+            .join('')}</div></div>`
+        : '';
+      const needsCode = ask.coverage === 'partial' || ask.coverage === 'insufficient';
+      const codeButton = ask.mode === 'wiki' && !needsCode ? `${this.codeSearchButtonHtml('ghost')}${this.codeSearchStatusHtml()}` : '';
+      const footHint = ask.mode === 'code'
+        ? `${icon('shield', 12)} Wiki + leitura dos arquivos do projeto (nada foi executado)`
+        : `${icon('shield', 12)} Resposta baseada apenas nesta wiki`;
       answerHtml = `
         <div class="ask-answer-wrap">
-          <div class="ask-answer-head"><span class="mini-label">Resposta</span><span class="ask-answer-q" title="${esc(ask.answeredQuestion)}">${esc(ask.answeredQuestion)}</span></div>
+          ${coverageHtml}
+          <div class="ask-answer-head"><span class="mini-label">${ask.mode === 'code' ? 'Resposta com evidências do código' : 'Resposta'}</span><span class="ask-answer-q" title="${esc(ask.answeredQuestion)}">${esc(ask.answeredQuestion)}</span></div>
           <div class="ask-answer markdown-body">${ask.answer.trim() ? renderMarkdown(ask.answer) : '<p class="muted">O modelo não retornou texto.</p>'}</div>
           ${sourcesHtml}
+          ${evidenceHtml}
           <div class="ask-answer-actions">
             ${savedHtml}
-            <span class="ask-foot-hint">${icon('shield', 12)} Resposta baseada apenas nesta wiki</span>
+            ${codeButton}
+            <span class="ask-foot-hint">${footHint}</span>
           </div>
         </div>`;
     }
@@ -2348,7 +2659,7 @@ export class OpenLlmApp {
 
   private toggleRunOrCancel(): void {
     if (this.state.run.status === 'running') {
-      postToExtension({ type: 'cancelRun' });
+      this.sendAction({ type: 'cancelRun' });
       return;
     }
     this.requestRun(false);
@@ -2359,7 +2670,7 @@ export class OpenLlmApp {
       this.showToast('warn', 'Abra ou gere uma wiki antes de reanalisar.');
       return;
     }
-    postToExtension({ type: 'startRun', force });
+    this.sendAction({ type: 'startRun', force });
   }
 
   private stageIndex(stage: RunState['stage']): number {
@@ -3038,13 +3349,21 @@ export class OpenLlmApp {
       const sourceList = updateDiff.changedSources.map((source) => `<code>${esc(source)}</code>`).join(' · ');
       const decisionButtons = updateDiff.requiresDecision && updateDiff.proposalId
         ? `<button class="btn btn-primary" data-action="update-diff-apply" data-proposal-id="${esc(updateDiff.proposalId)}">Aplicar mudanças</button>
-           <button class="btn btn-ghost" data-action="update-diff-edit" data-proposal-id="${esc(updateDiff.proposalId)}">Editar antes de aplicar</button>
+           ${updateDiff.kind === 'answer' ? '' : `<button class="btn btn-ghost" data-action="update-diff-edit" data-proposal-id="${esc(updateDiff.proposalId)}">Editar antes de aplicar</button>`}
            <button class="btn btn-ghost btn-danger-ghost" data-action="update-diff-reject" data-proposal-id="${esc(updateDiff.proposalId)}">Rejeitar</button>`
         : '<button class="btn btn-primary" data-action="update-diff-close">Concluído</button>';
       const decisionHint = updateDiff.requiresDecision
-        ? '<p class="wiki-diff-decision">Nenhum arquivo da wiki foi gravado ainda. Escolha aplicar, editar ou rejeitar.</p>'
+        ? updateDiff.kind === 'answer'
+          ? '<p class="wiki-diff-decision">Nada foi gravado ainda. Ao aplicar, o estado atual da wiki é salvo como uma nova versão antes da mudança.</p>'
+          : '<p class="wiki-diff-decision">Nenhum arquivo da wiki foi gravado ainda. Escolha aplicar, editar ou rejeitar.</p>'
         : '';
-      this.lintOverlayEl.innerHTML = `<div class="overlay-backdrop lint-backdrop" data-action="lint-backdrop"><section class="modal-card lint-card wiki-diff-card" role="dialog" aria-modal="true" aria-labelledby="wiki-diff-title" tabindex="-1"><header class="modal-head"><div><span class="eyebrow">Atualização revisável</span><h2 id="wiki-diff-title">O que mudaria na wiki</h2><p class="modal-sub">${updateDiff.files.length} página(s) com diferenças · fontes: ${sourceList || 'alterações detectadas'}</p></div><button class="icon-btn" data-action="update-diff-close" aria-label="Fechar diferenças">×</button></header><div class="modal-body lint-body">${decisionHint}${files || '<section class="wiki-diff-empty"><span>✓</span><h3>A wiki já estava em dia</h3><p>As alterações não mudaram o conteúdo das páginas geradas.</p></section>'}${updateDiff.truncated ? '<p class="wiki-diff-truncated">Prévia resumida para manter a revisão leve. Abra as páginas no editor para conferir o conteúdo completo.</p>' : ''}</div><footer class="modal-foot">${decisionButtons}</footer></section></div>`;
+      const noteHtml = updateDiff.note && updateDiff.kind === 'answer' ? `<p class="wiki-diff-note">${esc(updateDiff.note)}</p>` : '';
+      const heads = updateDiff.kind === 'answer'
+        ? { eyebrow: 'Integração de resposta', title: 'Onde a resposta entraria na wiki', sources: 'evidências' }
+        : updateDiff.kind === 'version'
+          ? { eyebrow: 'Comparação de versões', title: updateDiff.note || 'Diferenças entre versões', sources: 'fontes' }
+          : { eyebrow: 'Atualização revisável', title: 'O que mudaria na wiki', sources: 'fontes' };
+      this.lintOverlayEl.innerHTML = `<div class="overlay-backdrop lint-backdrop" data-action="lint-backdrop"><section class="modal-card lint-card wiki-diff-card" role="dialog" aria-modal="true" aria-labelledby="wiki-diff-title" tabindex="-1"><header class="modal-head"><div><span class="eyebrow">${esc(heads.eyebrow)}</span><h2 id="wiki-diff-title">${esc(heads.title)}</h2><p class="modal-sub">${updateDiff.files.length} arquivo(s) com diferenças${sourceList ? ` · ${heads.sources}: ${sourceList}` : ''}</p></div><button class="icon-btn" data-action="update-diff-close" aria-label="Fechar diferenças">×</button></header><div class="modal-body lint-body">${noteHtml}${decisionHint}${files || '<section class="wiki-diff-empty"><span>✓</span><h3>A wiki já estava em dia</h3><p>As alterações não mudaram o conteúdo das páginas geradas.</p></section>'}${updateDiff.truncated ? '<p class="wiki-diff-truncated">Prévia resumida para manter a revisão leve. Abra as páginas no editor para conferir o conteúdo completo.</p>' : ''}</div><footer class="modal-foot">${decisionButtons}</footer></section></div>`;
       window.setTimeout(() => this.lintOverlayEl.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }), 20);
       return;
     }
@@ -3604,12 +3923,101 @@ export class OpenLlmApp {
 
   /* ---------------------------------- Grafo -------------------------------- */
 
+  private graphDataForView(): UiState['graph'] {
+    return this.state.compare.result?.graph ?? this.state.graph;
+  }
+
+  private requestCompare(from: string, to: string): void {
+    if (!from) return;
+    this.state.compare = { ...this.state.compare, from, to, loading: true };
+    this.renderVersionBar();
+    postToExtension({ type: 'compareVersions', from, to });
+  }
+
+  private exitCompare(): void {
+    this.state.compare = { from: '', to: 'current', result: null, loading: false };
+    this.graphView?.setComparison(null);
+    this.graphView?.setData(this.state.graph, this.state.pages);
+    this.renderVersionBar();
+  }
+
+  private handleVersionCompare(result: VersionCompareResult | null, showDiff: boolean): void {
+    if (!result) {
+      this.exitCompare();
+      return;
+    }
+    if (result.from !== this.state.compare.from || result.to !== (this.state.compare.to || 'current')) {
+      return;
+    }
+    this.state.compare = { from: result.from, to: result.to, result, loading: false };
+    this.graphView?.setData(result.graph, this.state.pages);
+    this.graphView?.setComparison(result.status);
+    this.renderVersionBar();
+    if (showDiff) this.openCompareDiff(result);
+  }
+
+  private openCompareDiff(result: VersionCompareResult): void {
+    const target = result.to === 'current' ? 'estado atual' : `v${result.to}`;
+    this.state.updateDiff = { ...result.diff, kind: 'version', requiresDecision: false, note: `v${result.from} → ${target}` };
+    this.state.updateDiffDismissed = false;
+    this.renderLintOverlay();
+  }
+
+  private renderVersionBar(): void {
+    const el = this.versionBarEl;
+    if (!el) return;
+    const { versions, latest, dirty } = this.state.versions;
+    if (!this.state.kb) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    const compare = this.state.compare;
+    const options = (selected: string, includeCurrent: boolean, placeholder: string): string =>
+      [
+        placeholder ? `<option value="">${esc(placeholder)}</option>` : '',
+        includeCurrent ? `<option value="current" ${selected === 'current' ? 'selected' : ''}>Estado atual</option>` : '',
+        ...versions.map((v) => `<option value="${esc(v.version)}" ${selected === v.version ? 'selected' : ''} title="${esc(v.note)}">v${esc(v.version)} · ${esc(formatDateShort(v.createdAt))}</option>`)
+      ].join('');
+    const badge = latest
+      ? `<span class="version-badge" title="Última versão salva">v${esc(latest)}</span>${dirty ? '<span class="version-dirty" title="Há mudanças desde a última versão">alterações não salvas</span>' : ''}`
+      : '<span class="version-badge is-empty">sem versão</span>';
+    const saveBtn = `<button type="button" class="btn btn-ghost btn-xs" data-action="version-save" ${latest && !dirty ? 'disabled' : ''} title="Guarda o estado atual como próxima versão (${esc(latest ? 'incrementa 0.0.1' : 'cria 0.0.1')})">${icon('check', 12)}<span>Salvar versão</span></button>`;
+    if (!compare.from) {
+      el.innerHTML = `${badge}${saveBtn}${versions.length ? `<label class="version-select"><span class="sr-only">Comparar com uma versão</span><select id="version-from">${options('', false, 'Comparar com…')}</select></label>` : ''}`;
+      return;
+    }
+    const index = versions.findIndex((v) => v.version === compare.from);
+    const r = compare.result;
+    const summary = compare.loading || !r
+      ? '<span class="version-summary">Comparando…</span>'
+      : `<span class="version-summary"><span class="vs-added">+${r.pages.added}</span><span class="vs-removed">−${r.pages.removed}</span><span class="vs-changed">~${r.pages.changed}</span> páginas · <span class="vs-added">+${r.links.added}</span><span class="vs-removed">−${r.links.removed}</span> conexões</span>`;
+    const fromInfo = versions[index];
+    el.innerHTML = `
+      <button type="button" class="icon-btn" data-action="version-step" data-dir="older" ${index < 0 || index >= versions.length - 1 ? 'disabled' : ''} aria-label="Versão anterior">‹</button>
+      <label class="version-select"><span class="sr-only">Versão de origem</span><select id="version-from">${options(compare.from, false, '')}</select></label>
+      <button type="button" class="icon-btn" data-action="version-step" data-dir="newer" ${index <= 0 ? 'disabled' : ''} aria-label="Versão seguinte">›</button>
+      <span class="version-arrow">→</span>
+      <label class="version-select"><span class="sr-only">Versão de destino</span><select id="version-to">${options(compare.to || 'current', true, '')}</select></label>
+      ${summary}
+      <span class="version-legend"><i class="is-added"></i>nova <i class="is-removed"></i>removida <i class="is-changed"></i>alterada</span>
+      ${fromInfo?.note ? `<span class="version-note" title="${esc(fromInfo.note)}">${esc(fromInfo.note)}</span>` : ''}
+      <button type="button" class="btn btn-ghost btn-xs" data-action="version-diff" ${r ? '' : 'disabled'}>Ver diferenças</button>
+      <button type="button" class="btn btn-ghost btn-xs btn-danger-ghost" data-action="version-restore" title="Substitui as páginas atuais pelas da v${esc(compare.from)} (o estado atual é salvo antes)">Restaurar v${esc(compare.from)}</button>
+      <button type="button" class="icon-btn" data-action="version-exit" aria-label="Sair da comparação">×</button>`;
+  }
+
   private ensureGraphView(): void {
     if (this.graphView) {
       return;
     }
     this.graphView = new GraphView(this.graphRootEl, this.state.graphSettings, {
       onOpenPage: (path) => {
+        if (this.state.compare.result?.status.nodes[path] === 'removed') {
+          this.showToast('info', 'Esta página não existe na versão de destino. Use “Ver diferenças” para ver o conteúdo removido.');
+          return;
+        }
         this.openPageByPath(path, null, true);
       },
       onSettingsChange: (settings) => {
@@ -3629,27 +4037,128 @@ export class OpenLlmApp {
 
   /* --------------------------------- Toasts -------------------------------- */
 
+  /* ------------------------- Carregamento e avisos ------------------------ */
+
+  /** Envia uma ação e, se ela for demorada, liga o carregamento até a extensão responder. */
+  private sendAction(message: WebviewToExt, button?: HTMLElement | null): void {
+    const tracked = TRACKED_ACTIONS[message.type];
+    if (tracked) {
+      if (this.activities.has(message.type)) {
+        // Clique repetido enquanto a ação anterior não terminou.
+        this.pulseActivity();
+        return;
+      }
+      this.beginActivity(message.type, tracked.label, button ?? null);
+    }
+    postToExtension(message);
+  }
+
+  private beginActivity(id: string, label: string, button: HTMLElement | null): void {
+    const previous = this.activities.get(id);
+    if (previous) {
+      previous.label = label || previous.label;
+      this.renderActivity();
+      return;
+    }
+    let buttonHtml = '';
+    if (button && button.tagName === 'BUTTON' && !button.closest('.toast')) {
+      buttonHtml = button.innerHTML;
+      const compact = button.classList.contains('icon-btn') || !button.textContent?.trim();
+      button.innerHTML = compact ? icon('spinner', 14, 'spin') : `${icon('spinner', 14, 'spin')}<span>${esc(label.replace(/\s*\(.*\)/, ''))}</span>`;
+      button.setAttribute('aria-busy', 'true');
+      button.classList.add('is-busy');
+      (button as HTMLButtonElement).disabled = true;
+    }
+    const timer = window.setTimeout(() => this.endActivity(id), ACTIVITY_TIMEOUT_MS);
+    this.activities.set(id, { label, startedAt: Date.now(), button: buttonHtml ? button : null, buttonHtml, timer });
+    this.renderActivity();
+  }
+
+  private endActivity(id: string): void {
+    const entry = this.activities.get(id);
+    if (!entry) {
+      return;
+    }
+    window.clearTimeout(entry.timer);
+    this.activities.delete(id);
+    if (entry.button && entry.button.isConnected) {
+      entry.button.innerHTML = entry.buttonHtml;
+      entry.button.removeAttribute('aria-busy');
+      entry.button.classList.remove('is-busy');
+      (entry.button as HTMLButtonElement).disabled = false;
+    }
+    this.renderActivity();
+  }
+
+  private pulseActivity(): void {
+    if (!this.activityEl) return;
+    this.activityEl.classList.remove('is-pulse');
+    void this.activityEl.offsetWidth;
+    this.activityEl.classList.add('is-pulse');
+  }
+
+  private renderActivity(): void {
+    const el = this.activityEl;
+    if (!el) return;
+    const entries = Array.from(this.activities.values());
+    if (entries.length === 0) {
+      window.clearInterval(this.activityTicker);
+      this.activityTicker = undefined;
+      if (!el.hidden) {
+        el.classList.add('is-leaving');
+        window.setTimeout(() => {
+          if (this.activities.size === 0) {
+            el.hidden = true;
+            el.classList.remove('is-leaving');
+            el.innerHTML = '';
+          }
+        }, 180);
+      }
+      return;
+    }
+    const latest = entries[entries.length - 1];
+    const seconds = Math.floor((Date.now() - Math.min(...entries.map((e) => e.startedAt))) / 1000);
+    const more = entries.length > 1 ? `<span class="activity-more">+${entries.length - 1}</span>` : '';
+    el.classList.remove('is-leaving');
+    el.hidden = false;
+    el.innerHTML = `<span class="activity-orb">${openllmMark(18)}</span>
+      <span class="activity-text"><strong>${esc(latest.label)}</strong><span class="activity-time">${seconds > 0 ? `${seconds} s` : 'agora'}</span></span>${more}
+      <span class="activity-bar" aria-hidden="true"><i></i></span>`;
+    if (this.activityTicker === undefined) {
+      this.activityTicker = window.setInterval(() => this.renderActivity(), 1000);
+    }
+  }
+
   private showToast(kind: 'info' | 'success' | 'warn' | 'error', message: string, action?: NoticeAction): void {
     if (!this.toastsEl) {
       return;
     }
     const existing = Array.from(this.toastsEl.querySelectorAll<HTMLElement>('.toast'));
-    if (existing.length >= 4) {
+    const duplicate = existing.find((t) => t.dataset.message === `${kind}:${message}`);
+    if (duplicate) {
+      duplicate.remove();
+    } else if (existing.length >= 3) {
       existing[0].remove();
     }
+    const titles = { success: 'Concluído', error: 'Algo deu errado', warn: 'Atenção', info: 'Aviso' } as const;
+    const duration = kind === 'error' ? 8000 : kind === 'warn' ? 6000 : 4500;
     const div = document.createElement('div');
     div.className = `toast toast-${kind}`;
+    div.dataset.message = `${kind}:${message}`;
+    div.style.setProperty('--toast-duration', `${duration}ms`);
     div.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     const iconName: IconName = kind === 'success' ? 'check' : kind === 'error' || kind === 'warn' ? 'alert' : 'info';
-    div.innerHTML = `<span class="toast-icon">${icon(iconName, 16)}</span><span class="toast-msg"></span><button type="button" class="toast-close" aria-label="Fechar aviso">${icon('close', 13)}</button>`;
+    div.innerHTML = `<span class="toast-icon">${icon(iconName, 18)}</span><span class="toast-body"><strong class="toast-title">${titles[kind]}</strong><span class="toast-msg"></span></span><button type="button" class="toast-close" aria-label="Fechar aviso">${icon('close', 13)}</button><span class="toast-timer" aria-hidden="true"></span>`;
     const msgEl = div.querySelector('.toast-msg');
     if (msgEl) {
       msgEl.textContent = message;
     }
     const closeBtn = div.querySelector('.toast-close');
+    let timer = 0;
     const remove = (): void => {
+      window.clearTimeout(timer);
       div.classList.add('is-leaving');
-      window.setTimeout(() => div.remove(), 160);
+      window.setTimeout(() => div.remove(), 180);
     };
     if (action) {
       const actionBtn = document.createElement('button');
@@ -3665,7 +4174,14 @@ export class OpenLlmApp {
       }
     }
     closeBtn?.addEventListener('click', remove);
+    // Pausa enquanto o mouse está sobre o aviso, para dar tempo de ler.
+    div.addEventListener('mouseenter', () => window.clearTimeout(timer));
+    div.addEventListener('mouseleave', () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(remove, 2500);
+    });
     this.toastsEl.appendChild(div);
-    window.setTimeout(remove, kind === 'error' ? 6500 : 4200);
+    timer = window.setTimeout(remove, duration);
   }
+
 }

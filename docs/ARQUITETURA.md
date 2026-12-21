@@ -59,6 +59,10 @@ openllm-wiki/
 │   ├── synthesis/<slug>.md    # temas transversais gerados na síntese
 │   ├── queries/<slug>.md      # respostas arquivadas da consulta (opcional)
 │   └── comparisons/.gitkeep   # reservado para comparações futuras
+├── .openllm-versions/         # versões da wiki (fora dos artefatos gerenciados)
+│   ├── index.json             # lista de versões (versão, data, nota, páginas, links)
+│   ├── manifests/<versão>.json # caminho -> sha256 dos arquivos + grafo daquela versão
+│   └── blobs/<sha256>         # conteúdo deduplicado
 └── .openllm/
     ├── state.json             # estado da base: origem, domínio, hashes, último resultado
     ├── graph.json             # grafo derivado (nós, arestas, data)
@@ -129,7 +133,7 @@ updated: "2026-12-17"
 
 - Os arquivos incluídos são divididos em lotes com orçamento de caracteres `openllm.batchChars` (padrão 48.000). Cada arquivo contribui com até `openllm.maxFileChars` caracteres (padrão 24.000); se truncado, o prompt avisa `[conteúdo truncado]`.
 - Identificadores internos do lote: `[F1]`, `[F2]`, ... mapeando para o caminho relativo. O modelo devolve JSON com:
-  - `sources`: `{ id, title, summary, key_points, importance }` (resumo, pontos-chave e importância 1–5 de cada arquivo);
+  - `sources`: `{ id, title, summary, key_points, data_tables, importance }` (resumo, pontos-chave, tabelas de dados literais — cadastros, constantes, códigos de erro, textos de eventos — e importância 1–5 de cada arquivo). Tetos de segurança: 40 pontos-chave e 40 detalhes por item, 10 tabelas por fonte e 80 linhas por tabela;
   - `entities`: `[{ name, kind, description, details, sources }]`;
   - `concepts`: `[{ name, kind, description, details, sources }]`;
   - `relations`: `[{ from, from_kind, to, to_kind, type, description, sources }]` com `type` em `depends_on | uses | implements | contains | part_of | calls | documents | relates_to | contradicts | derives_from | supports`;
@@ -144,7 +148,7 @@ updated: "2026-12-17"
 
 - **Mescla determinística:** entidades e conceitos são agrupados por `kind + slug(name)` (dentro de cada categoria). Descrições: mantém a mais longa; detalhes: bullets únicos com as fontes; fontes: união ordenada. Relações são deduplicadas por pontas + tipo + descrição; contradições e perguntas abertas também.
 - **Colisões de título:** entidades têm prioridade; um conceito com mesmo slug de uma entidade vira `<Nome> (conceito)`; colisões dentro da mesma categoria são fundidas.
-- **Páginas de fonte:** uma por arquivo incluído, título = nome do arquivo (com diretório pai entre parênteses se houver nomes repetidos; unicidade garantida), resumo, pontos-chave em bullets, links para entidades e conceitos relacionados, `Importância`, e seção `Fonte original` com o caminho e o retrato em `raw/`.
+- **Páginas de fonte:** uma por arquivo incluído, título = nome do arquivo (com diretório pai entre parênteses se houver nomes repetidos; unicidade garantida), resumo, pontos-chave em bullets, seção `Dados e valores` com as tabelas extraídas, links para entidades e conceitos relacionados, `Importância`, e seção `Fonte original` com o caminho e o retrato em `raw/`.
 - **Páginas de entidade/conceito:** título, resumo, parágrafos de descrição, bullets de detalhes com `(fontes: ...)`, seção `Conexões` agrupada por tipo de relação com `[[wikilinks]]` e descrição, seção `Onde aparece` com links para as páginas de fonte, e `Contradições` quando houver.
 - **`overview.md` e `synthesis/<slug>.md`:** vêm do JSON da síntese. `writer` valida os wikilinks gerados pelo modelo: só permanecem apontando para títulos existentes; os demais viram texto simples. Se a síntese não trouxer `overview_markdown`, a execução falha com erro claro (não gera wiki sem visão geral). Páginas editadas ou legadas sem marcador não são sobrescritas.
 - **`index.md`, `log.md`, `schema.md`, `purpose.md`:** conforme seção 2.2.
@@ -208,6 +212,9 @@ Uma chamada ao modelo recebe um digest compacto (limitado a ~60.000 caracteres, 
 - `retrieval.ts` tokeniza a pergunta (minúsculas, sem acentos, remove palavras vazias em português/inglês), pontua páginas: acerto no título vale 6, no resumo vale 3, no corpo vale 1 por ocorrência (saturado), bônus para `overview` e páginas mais conectadas; seleciona as melhores até 8 páginas respeitando ~28.000 caracteres de contexto.
 - O prompt de consulta inclui as páginas selecionadas com título, caminho e corpo (truncado por página) e pede resposta no idioma configurado, com citações no formato `[[Título]]`, dizendo explicitamente quando a wiki não contém informação suficiente.
 - O webview mostra a resposta renderizada, as fontes consultadas e o botão "Salvar na wiki". Salvar cria `wiki/queries/<slug>.md` (frontmatter `type: query`, `sources` = caminhos citados), acrescenta link no índice, registra `## [data] query | ...` no log, recalcula o grafo e atualiza as telas.
+- **Busca nos arquivos (`codeSearch.ts`).** Quando a resposta indica cobertura parcial ou insuficiente, o webview oferece "Buscar nos arquivos do projeto". Após confirmação modal, a busca lê os arquivos atuais da origem pelo scanner, com as mesmas exclusões de segredos, binários e globs. Se a origem estiver indisponível, usa `raw/sources/`. Ela devolve trechos com intervalo de linhas, segue um salto de definições chamadas e envia ao modelo um prompt orientado a código. A resposta cita evidências `arquivo:linha`. Nada é executado.
+- **Integração no ponto correto (`integrate.ts`).** "Integrar na wiki" escolhe até 5 páginas candidatas: as páginas consultadas e as páginas cujo `sources` contém arquivos das evidências. Ficam excluídos `index`, `log` e `query`; sem candidatas, usa `overview`. O modelo devolve um plano JSON com `note`, até 4 `edits` (`path`, `heading`, `mode` append/replace/new, `content`) e `newPage` opcional (`entity`, `concept` ou `synthesis`). Caminhos fora das candidatas são descartados. `upsertSection` insere seções novas antes de "Fontes" ou "Veja também"; uma página nova recebe link em "Veja também" se nenhuma edição apontar para ela. O frontmatter recebe a união de `sources` com as evidências e a data `updated`. A prévia aparece no overlay de diff (`kind: 'answer'`). Ao aplicar, a extensão salva uma versão, confirma que as páginas não mudaram desde a prévia, grava, regenera o índice, registra `integrate` no log e recalcula o grafo. As páginas integradas perdem o marcador de página gerada e, por isso, são preservadas na reingestão.
+- **Versões (`versions.ts`).** `createVersion` registra `wiki/**/*.md`, `schema.md`, `purpose.md` e o grafo com o próximo número (`0.0.1` → `0.0.2`…); não cria versão se nada mudou. `compareVersions(from, to|'current')` gera o diff textual (`createWikiUpdateDiff`) e o grafo de comparação: grafo de destino mais nós e arestas removidos, com status `added`, `removed` ou `changed` por nó e por aresta. A barra de versões da aba Grafo navega, compara, destaca as diferenças no canvas e restaura. `restoreVersion` primeiro salva o estado atual como backup, remove páginas inexistentes na versão, grava as demais e recalcula o grafo. `.openllm-versions/` fica fora dos artefatos gerenciados; por isso, não é copiado para a área de revisão nem alterado ao aplicar propostas, que também geram uma versão automática antes de gravar.
 - Enquanto a resposta é gerada, o webview mostra estado de carregamento e permite cancelar fechando o painel de pergunta (a extensão ignora respostas de uma pergunta substituída).
 
 ## 7. Lint (saúde da wiki)

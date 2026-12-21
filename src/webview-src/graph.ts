@@ -21,7 +21,7 @@ import {
   type SimulationLinkDatum,
   type SimulationNodeDatum
 } from 'd3-force';
-import type { GraphData, GraphEdge, GraphNode, PageType, WikiPageMeta } from '../types';
+import type { GraphData, GraphEdge, GraphNode, PageType, VersionGraphStatus, WikiPageMeta } from '../types';
 import { icon } from './icons';
 
 /* -------------------------------------------------------------------------- */
@@ -190,6 +190,12 @@ interface SimLink extends SimulationLinkDatum<SimNode> {
   mutual: boolean;
 }
 
+const COMPARE_COLORS = {
+  added: 'rgba(52,211,153,0.92)',
+  removed: 'rgba(251,113,133,0.85)',
+  changed: 'rgba(251,191,36,0.92)',
+} as const;
+
 export interface GraphViewCallbacks {
   onOpenPage: (path: string) => void;
   onSettingsChange: (settings: GraphSettings) => void;
@@ -330,6 +336,11 @@ export class GraphView {
   private drawerOpen = false;
   private destroyed = false;
   private drawerTypesKey = '';
+  private comparison: VersionGraphStatus | null = null;
+  private spotlightId: string | null = null;
+  private spotlightNeighbors = new Set<string>();
+  private spotlightStart = 0;
+  private spotlightEl!: HTMLElement;
 
   constructor(root: HTMLElement, initialSettings: GraphSettings, callbacks: GraphViewCallbacks) {
     this.root = root;
@@ -341,6 +352,7 @@ export class GraphView {
     this.wrapper = root.querySelector('.graph-canvas-wrap') as HTMLElement;
     this.canvas = root.querySelector('.graph-canvas') as HTMLCanvasElement;
     this.tooltipEl = root.querySelector('#graph-tooltip') as HTMLElement;
+    this.spotlightEl = root.querySelector('#graph-spotlight') as HTMLElement;
     this.drawerEl = root.querySelector('#graph-drawer') as HTMLElement;
     this.listPanelEl = root.querySelector('#graph-list-panel') as HTMLElement;
     this.legendEl = root.querySelector('#graph-legend') as HTMLElement;
@@ -399,6 +411,7 @@ export class GraphView {
           <div class="graph-legend" id="graph-legend" aria-label="Legenda por tipo de página"></div>
           <div class="graph-hint">Arraste para mover · roda para zoom · clique para abrir</div>
           <div class="graph-tooltip" id="graph-tooltip" role="tooltip" hidden></div>
+          <div class="graph-spotlight" id="graph-spotlight" role="status" aria-live="polite" hidden></div>
           <div class="graph-empty" id="graph-empty" hidden></div>
           <aside class="graph-drawer" id="graph-drawer" aria-label="Configurações do grafo" hidden></aside>
           <aside class="graph-list-panel" id="graph-list-panel" aria-label="Lista de nós do grafo" hidden></aside>
@@ -684,6 +697,14 @@ export class GraphView {
         case 'fit':
           this.fit(true);
           break;
+        case 'spotlight-clear':
+          this.setSpotlight(null);
+          break;
+        case 'spotlight-center':
+          if (this.spotlightId) {
+            this.focusNode(this.spotlightId);
+          }
+          break;
         case 'reset':
           this.resetSettings();
           break;
@@ -717,6 +738,9 @@ export class GraphView {
     } else if (this.drawerOpen) {
       e.stopPropagation();
       this.setDrawerOpen(false, true);
+    } else if (this.spotlightId) {
+      e.stopPropagation();
+      this.setSpotlight(null);
     }
   }
 
@@ -863,6 +887,13 @@ export class GraphView {
 
     this.visibleIds = this.computeVisibleIds();
     this.rebuildSimulation(true);
+    if (this.spotlightId) {
+      if (this.simById.has(this.spotlightId)) {
+        this.spotlightNeighbors = new Set([this.spotlightId, ...(this.adjacency.get(this.spotlightId) ?? [])]);
+      } else {
+        this.setSpotlight(null);
+      }
+    }
     if (previousCount === 0 && this.baseNodes.length > 0 && !this.hasShownOnce) {
       this.fitPending = true;
     }
@@ -878,6 +909,12 @@ export class GraphView {
     if (this.listOpen) {
       this.rebuildList();
     }
+    this.scheduleDraw();
+  }
+
+  /** Destaca nós/arestas adicionados, removidos e alterados entre duas versões (`null` desliga). */
+  setComparison(status: VersionGraphStatus | null): void {
+    this.comparison = status;
     this.scheduleDraw();
   }
 
@@ -914,8 +951,45 @@ export class GraphView {
       return;
     }
     this.selectedPath = path;
-    const targetZoom = Math.max(this.cam.zoom, 1.05);
-    this.animateCamera({ x: simNode.x ?? 0, y: simNode.y ?? 0, zoom: targetZoom }, 280);
+    this.setSpotlight(path);
+    const targetZoom = Math.max(this.cam.zoom, 1.35);
+    this.animateCamera({ x: simNode.x ?? 0, y: simNode.y ?? 0, zoom: targetZoom }, this.reducedMotion ? 0 : 420);
+    this.scheduleDraw();
+  }
+
+  /** Destaca fortemente um nó ("você está aqui") até o usuário dispensar. */
+  setSpotlight(path: string | null): void {
+    const node = path ? this.simById.get(path) : undefined;
+    if (!path || !node) {
+      this.spotlightId = null;
+      this.spotlightNeighbors = new Set();
+      this.spotlightEl.hidden = true;
+      this.spotlightEl.innerHTML = '';
+      this.scheduleDraw();
+      return;
+    }
+    this.spotlightId = path;
+    this.spotlightStart = performance.now();
+    this.spotlightNeighbors = new Set([path, ...(this.adjacency.get(path) ?? [])]);
+    const color = typeColor(node.type, this.settings.groupColors);
+    const peers = this.spotlightNeighbors.size - 1;
+    this.spotlightEl.style.setProperty('--spot-color', color);
+    this.spotlightEl.innerHTML = `
+      <span class="spot-beacon" aria-hidden="true"><i></i></span>
+      <div class="spot-text">
+        <span class="spot-eyebrow">Você está aqui</span>
+        <strong class="spot-title">${this.escapeHtml(node.title)}</strong>
+        <span class="spot-meta">${this.escapeHtml(typeLabel(node.type))} · ${peers} ${peers === 1 ? 'conexão destacada' : 'conexões destacadas'}</span>
+      </div>
+      <div class="spot-actions">
+        <button type="button" class="btn btn-primary btn-xs" data-open-node="${this.escapeHtml(path)}" title="Voltar para a página">${icon('book', 13)}<span>Abrir página</span></button>
+        <button type="button" class="icon-btn" data-graph-action="spotlight-center" title="Centralizar novamente" aria-label="Centralizar novamente">${icon('fit', 14)}</button>
+        <button type="button" class="icon-btn" data-graph-action="spotlight-clear" title="Remover destaque (Esc)" aria-label="Remover destaque">${icon('close', 14)}</button>
+      </div>`;
+    this.spotlightEl.hidden = false;
+    this.spotlightEl.classList.remove('is-enter');
+    void this.spotlightEl.offsetWidth;
+    this.spotlightEl.classList.add('is-enter');
     this.scheduleDraw();
   }
 
@@ -1421,6 +1495,9 @@ export class GraphView {
         const base = this.baseById.get(nodeId);
         if (base) {
           this.selectedPath = base.path;
+          if (this.spotlightId && this.spotlightId !== base.path) {
+            this.setSpotlight(base.path);
+          }
           this.scheduleDraw();
           this.callbacks.onOpenPage(base.path);
         }
@@ -1689,8 +1766,12 @@ export class GraphView {
       screen.set(n.id, this.worldToScreen(n.x ?? 0, n.y ?? 0));
     }
 
-    const hovered = this.hoveredId && this.simById.has(this.hoveredId) ? this.hoveredId : null;
+    const realHover = this.hoveredId && this.simById.has(this.hoveredId) ? this.hoveredId : null;
+    const spotlight = this.spotlightId && this.simById.has(this.spotlightId) ? this.spotlightId : null;
+    // Sem hover, o nó em destaque age como "hover fixo": vizinhos acesos e o resto esmaecido.
+    const hovered = realHover ?? spotlight;
     const hasHover = hovered !== null;
+    const focusNeighbors = realHover ? this.hoverNeighbors : this.spotlightNeighbors;
 
     // Arestas
     ctx.lineCap = 'round';
@@ -1729,14 +1810,20 @@ export class GraphView {
       }
       const width = (1 + Math.min(link.weight - 1, 3) * 0.35) * s.linkThickness * clamp(Math.pow(zoom, 0.35), 0.6, 1.45);
       const hoverColor = src.id === hovered ? typeColor(src.type, s.groupColors) : typeColor(tgt.type, s.groupColors);
-      const stroke = incident ? withAlpha(hoverColor, alpha) : `rgba(148,163,184,${alpha})`;
+      const edgeStatus = this.comparison ? this.comparison.edges[link.id] : undefined;
+      let stroke = incident ? withAlpha(hoverColor, alpha) : `rgba(148,163,184,${alpha})`;
+      if (this.comparison && !incident) {
+        stroke = edgeStatus === 'added' ? COMPARE_COLORS.added : edgeStatus === 'removed' ? COMPARE_COLORS.removed : 'rgba(148,163,184,0.07)';
+      }
 
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.quadraticCurveTo(cx, cy, b.x, b.y);
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = incident ? width + 0.7 : width;
+      ctx.lineWidth = incident ? width + 0.7 : edgeStatus ? width + 0.9 : width;
+      ctx.setLineDash(edgeStatus === 'removed' ? [5, 4] : []);
       ctx.stroke();
+      ctx.setLineDash([]);
 
       if (s.arrows && !link.mutual && alpha > 0.25) {
         // Seta próxima ao destino, sobre a curva.
@@ -1777,8 +1864,9 @@ export class GraphView {
       const r = this.screenRadius(n);
       const color = typeColor(n.type, s.groupColors);
       const isHover = n.id === hovered;
-      const isNeighbor = hasHover && this.hoverNeighbors.has(n.id);
-      const dimmed = hasHover && !isNeighbor;
+      const isNeighbor = hasHover && focusNeighbors.has(n.id);
+      const nodeStatus = this.comparison ? this.comparison.nodes[n.id] : undefined;
+      const dimmed = (hasHover && !isNeighbor) || (this.comparison !== null && !nodeStatus && !isHover && !isNeighbor);
       const alpha = dimmed ? 0.16 : 1;
       const isSelected = this.selectedPath === n.id;
 
@@ -1801,6 +1889,35 @@ export class GraphView {
         ctx.fill();
       }
 
+      if (n.id === spotlight) {
+        const elapsed = (performance.now() - this.spotlightStart) / 1000;
+        const glow = ctx.createRadialGradient(sp.x, sp.y, r * 0.6, sp.x, sp.y, r * 6);
+        glow.addColorStop(0, withAlpha(color, 0.55));
+        glow.addColorStop(1, withAlpha(color, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r * 6, 0, Math.PI * 2);
+        ctx.fill();
+        const waves = this.reducedMotion ? 0 : 2;
+        for (let i = 0; i < waves; i++) {
+          const t = ((elapsed + i * 0.8) % 1.6) / 1.6;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, r + 6 + t * 34, 0, Math.PI * 2);
+          ctx.strokeStyle = withAlpha(color, 0.75 * (1 - t));
+          ctx.lineWidth = 2.4 * (1 - t) + 0.6;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([6, 4]);
+        ctx.lineDashOffset = this.reducedMotion ? 0 : -elapsed * 14;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineDashOffset = 0;
+      }
+
       if (isSelected && !dimmed) {
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, r + 4.2, 0, Math.PI * 2);
@@ -1809,9 +1926,19 @@ export class GraphView {
         ctx.stroke();
       }
 
+      if (nodeStatus) {
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r + 4.6, 0, Math.PI * 2);
+        ctx.strokeStyle = COMPARE_COLORS[nodeStatus];
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash(nodeStatus === 'removed' ? [3, 3] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       ctx.beginPath();
       ctx.arc(sp.x, sp.y, Math.max(1.6, r), 0, Math.PI * 2);
-      ctx.fillStyle = dimmed ? withAlpha(color, 0.2) : color;
+      ctx.fillStyle = dimmed || nodeStatus === 'removed' ? withAlpha(color, 0.2) : color;
       ctx.fill();
       if (!dimmed) {
         ctx.strokeStyle = isHover ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.3)';
@@ -1848,7 +1975,7 @@ export class GraphView {
       }
       const r = this.screenRadius(n);
       const isHover = n.id === hovered;
-      const isNeighbor = hasHover && this.hoverNeighbors.has(n.id);
+      const isNeighbor = hasHover && focusNeighbors.has(n.id);
       let alpha: number;
       if (hasHover) {
         alpha = isNeighbor ? 1 : 0.04;
@@ -1863,16 +1990,17 @@ export class GraphView {
         continue;
       }
       const emphasize = isHover || isNeighbor || (n.degree || 0) >= 5;
-      const fontSize = isHover ? 12.2 : compact ? 10.3 : 11.2;
-      const font = `${emphasize ? 600 : 500} ${fontSize}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+      const isSpot = n.id === spotlight;
+      const fontSize = isSpot ? 14 : isHover ? 12.2 : compact ? 10.3 : 11.2;
+      const font = `${isSpot ? 700 : emphasize ? 600 : 500} ${fontSize}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
       const compactMax = compact ? (this.dims.w < 340 ? 20 : 23) : 42;
       const text = truncate(n.title, isHover ? (compact ? 28 : 42) : compactMax);
       ctx.font = font;
       const width = ctx.measureText(text).width;
-      const rightX = sp.x + r + 6;
+      const rightX = sp.x + r + (isSpot ? 14 : 6);
       // Perto da borda direita o rótulo é desenhado à esquerda do nó para não ser cortado.
       const placeLeft = rightX + width > this.dims.w - 6;
-      const tx = placeLeft ? sp.x - r - 6 : rightX;
+      const tx = placeLeft ? sp.x - r - (isSpot ? 14 : 6) : rightX;
       const ty = sp.y + 0.5;
       candidates.push({
         node: n,
@@ -1947,6 +2075,9 @@ export class GraphView {
 
     if (this.hoveredId && this.lastPointer && !this.draggingNodeId && !this.panning) {
       this.positionTooltip();
+    }
+    if (spotlight && !this.reducedMotion) {
+      this.scheduleDraw();
     }
   }
 }

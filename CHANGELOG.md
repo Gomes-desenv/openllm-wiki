@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-21
+
+### Adicionado
+
+- **Versões da wiki (aba Grafo).** Salve o estado atual como 0.0.1, 0.0.2 e assim por diante, navegue entre versões, compare duas versões ou uma versão com o estado atual e veja no grafo o que foi adicionado (verde), removido (vermelho tracejado) e alterado (âmbar). Também é possível ver o diff textual e restaurar uma versão com backup automático do estado atual. Uma versão é salva automaticamente antes de aplicar uma atualização das fontes ou integrar uma resposta. Os dados ficam em `.openllm-versions/`, fora dos artefatos gerenciados.
+- **Busca nos arquivos do projeto.** Quando a wiki não cobre a pergunta, o botão **Buscar nos arquivos do projeto** lê os arquivos atuais da pasta de origem (ou os retratos de `raw/sources/`, se a origem estiver indisponível) e responde com evidências `arquivo:linha`, após confirmação. Nada é executado.
+- **Integrar na wiki.** Uma resposta útil pode ser incorporada nas páginas certas: edições em páginas existentes e, se necessário, uma nova página de entidade, conceito ou síntese ligada a elas. O painel mostra um diff para aprovar ou rejeitar; **Salvar como consulta** continua disponível. Páginas que receberam uma integração são preservadas nas reanálises.
+- **Tabelas de dados literais.** A análise passa a extrair tabelas de valores literais (cadastros, constantes, códigos de erro, textos de eventos) para a seção **Dados e valores** das páginas de fonte, com tetos de segurança.
+- **Foco no grafo.** "Ver no grafo" abre o mapa com a página em destaque ("Você está aqui"), conexões diretas acesas e o restante esmaecido.
+- **Interface.** O nome da wiki aberta fica visível no topo do painel, com **Trocar** (biblioteca de wikis) e **Fechar wiki**; ações demoradas mostram uma pílula de progresso com tempo decorrido e os resultados aparecem em avisos de sucesso, erro ou atenção.
+
+### Corrigido
+
+- Corrigida a tipagem do teste de teto de pontos-chave e detalhes do digest de síntese (`NM-CAP`).
+
 ## [0.3.1] — 2026-12-18
 
 ### Segurança

@@ -1,0 +1,5 @@
+{
+    "openllm.outputLanguage": "pt-BR",
+    "openllm.temperature": 0.2,
+    "openllm.wikiFolderName": "openllm-wiki"
+}

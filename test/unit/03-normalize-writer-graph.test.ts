@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { llmJsonFixture } from '../helpers/paths';
-import { canonicalSourceId, normalizeBatchDigest, normalizeSynthesis, sanitizeWikilinks } from '../../src/pipeline/normalize';
-import { mergeDigests, createWikiPlan, composePageFile } from '../../src/pipeline/writer';
+import { canonicalSourceId, MAX_DETAILS, MAX_KEY_POINTS, normalizeBatchDigest, normalizeSynthesis, sanitizeWikilinks } from '../../src/pipeline/normalize';
+import { mergeDigests, createWikiPlan, composePageFile, renderDataTable, buildSynthesisDigest } from '../../src/pipeline/writer';
 import { extractWikilinks, inferTypeFromPath, parseFrontmatter, buildWikiGraph, persistGraph, recomputeGraph } from '../../src/pipeline/graph';
 
 test('NM-01/NM-02: IDs de fonte, batch e síntese malformados', () => {
@@ -105,4 +105,60 @@ test('GR-01/GR-02/GR-08/GR-16: wikilinks, backlinks, broken links e meta excluí
   await persistGraph(kb, built.graph);
   const recomputed = await recomputeGraph(kb);
   assert.equal(recomputed.graph.nodes.length, built.graph.nodes.length);
+});
+
+test('NM-DT: data_tables preserva valores literais, une lotes e vira tabela Markdown', () => {
+  const files = [{ id: 'F1', path: 'src/estoque.js' }];
+  const first = normalizeBatchDigest({
+    sources: [{
+      id: '[F1]',
+      title: 'Estoque',
+      data_tables: [
+        { title: 'Produtos', columns: ['código', 'preço', 'estoque'], rows: [['cafe', 12, 8], { código: 'cha', preço: '9', estoque: 7 }] },
+        { title: 'Vazia', columns: ['a'], rows: [] },
+        'inválida',
+      ],
+    }],
+  }, files).digest;
+  assert.deepEqual(first.sources[0].dataTables, [
+    { title: 'Produtos', columns: ['código', 'preço', 'estoque'], rows: [['cafe', '12', '8'], ['cha', '9', '7']] },
+  ]);
+
+  const second = normalizeBatchDigest({
+    sources: [{ id: 'F1', data_tables: [{ title: 'produtos', columns: ['código', 'preço', 'estoque'], rows: [['cha', '9', '7'], ['bolo', '25|x', '3']] }] }],
+  }, files).digest;
+  const merged = mergeDigests([first, second]);
+  const tables = merged.sources.find((s) => s.path === 'src/estoque.js')?.dataTables ?? [];
+  assert.equal(tables.length, 1);
+  assert.deepEqual(tables[0].rows.map((r) => r[0]), ['cafe', 'cha', 'bolo']);
+
+  assert.deepEqual(renderDataTable(tables[0]).slice(2), [
+    '| código | preço | estoque |',
+    '| --- | --- | --- |',
+    '| cafe | 12 | 8 |',
+    '| cha | 9 | 7 |',
+    '| bolo | 25\\|x | 3 |',
+  ]);
+});
+
+test('NM-CAP: teto de 40 pontos-chave e detalhes chega ao digest da síntese', () => {
+  const files = [{ id: 'F1', path: 'src/pedidos.js' }];
+  const points = Array.from({ length: 45 }, (_, i) => `Regra ${i + 1}`);
+  const details = Array.from({ length: 45 }, (_, i) => `Detalhe ${i + 1}`);
+  const digest = normalizeBatchDigest({
+    sources: [{ id: 'F1', title: 'Pedidos', summary: 'Pedidos', key_points: points }],
+    entities: [{ name: 'Pedido', kind: 'modulo', description: 'Agregado', sources: ['F1'], details }],
+  }, files).digest;
+  assert.equal(digest.sources[0].keyPoints.length, MAX_KEY_POINTS);
+  assert.equal(digest.entities[0].details.length, MAX_DETAILS);
+
+  const merged = mergeDigests([digest]);
+  const text = buildSynthesisDigest({
+    knowledge: merged.knowledge,
+    sources: merged.sources,
+  });
+  assert.match(text, /Regra 40\b/);
+  assert.doesNotMatch(text, /Regra 41\b/);
+  assert.match(text, /Detalhe 40\b/);
+  assert.doesNotMatch(text, /Detalhe 41\b/);
 });

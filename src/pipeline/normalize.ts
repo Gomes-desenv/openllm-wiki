@@ -5,6 +5,7 @@
  */
 
 import type {
+  DataTable,
   DigestContribution,
   DigestSourceSummary,
   NormalizedBatchDigest,
@@ -33,6 +34,70 @@ export const RELATION_TYPES: readonly RelationType[] = [
 ];
 
 const RELATION_TYPE_SET: ReadonlySet<string> = new Set(RELATION_TYPES);
+
+// Tetos de segurança contra respostas descontroladas; não devem cortar conteúdo útil.
+export const MAX_KEY_POINTS = 40;
+export const MAX_DETAILS = 40;
+const MAX_TABLES = 10;
+const MAX_TABLE_COLUMNS = 12;
+const MAX_TABLE_ROWS = 80;
+const MAX_TABLE_CELL = 240;
+
+function tableCell(value: unknown): string {
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return cleanString(value, MAX_TABLE_CELL);
+}
+
+/** Normaliza "data_tables"; aceita linhas como listas ou como objetos coluna→valor. */
+export function normalizeDataTables(value: unknown): DataTable[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const tables: DataTable[] = [];
+  for (const entry of value) {
+    if (tables.length >= MAX_TABLES) {
+      break;
+    }
+    if (!isRecord(entry) || !Array.isArray(entry.rows)) {
+      continue;
+    }
+    let columns = Array.isArray(entry.columns) ? entry.columns.map(tableCell).slice(0, MAX_TABLE_COLUMNS) : [];
+    if (columns.length === 0) {
+      const firstObject = entry.rows.find(isRecord);
+      columns = firstObject ? Object.keys(firstObject).map((key) => tableCell(key)).slice(0, MAX_TABLE_COLUMNS) : [];
+    }
+    if (columns.length === 0 || columns.every((c) => !c)) {
+      continue;
+    }
+    const rows: string[][] = [];
+    for (const row of entry.rows) {
+      if (rows.length >= MAX_TABLE_ROWS) {
+        break;
+      }
+      let cells: string[];
+      if (Array.isArray(row)) {
+        cells = row.slice(0, columns.length).map(tableCell);
+      } else if (isRecord(row)) {
+        cells = columns.map((column) => tableCell(row[column]));
+      } else {
+        continue;
+      }
+      while (cells.length < columns.length) {
+        cells.push('');
+      }
+      if (cells.some((c) => c)) {
+        rows.push(cells);
+      }
+    }
+    if (rows.length === 0) {
+      continue;
+    }
+    tables.push({ title: cleanString(entry.title ?? entry.name, LIMITS.title) || 'Dados', columns, rows });
+  }
+  return tables;
+}
 
 const LIMITS = {
   title: 140,
@@ -247,13 +312,15 @@ export function normalizeBatchDigest(raw: unknown, batchFiles: BatchFileRef[]): 
     if (sourceByPath.has(path)) {
       continue;
     }
-    const keyPoints = cleanStringList(item.key_points, 10, LIMITS.keyPoint);
+    const keyPoints = cleanStringList(item.key_points, MAX_KEY_POINTS, LIMITS.keyPoint);
+    const dataTables = normalizeDataTables(item.data_tables ?? item.dataTables);
     const summary = cleanString(item.summary ?? item.description, LIMITS.summary);
     sourceByPath.set(path, {
       path,
       title: cleanString(item.title, LIMITS.title) || fallbackTitleForPath(path),
       summary,
       keyPoints,
+      ...(dataTables.length > 0 ? { dataTables } : {}),
       importance: normalizeImportance(item.importance),
       entities: [],
       concepts: [],
@@ -295,7 +362,7 @@ export function normalizeBatchDigest(raw: unknown, batchFiles: BatchFileRef[]): 
       const rawDetails = item.details;
       const detailEntries: unknown[] = Array.isArray(rawDetails) ? rawDetails : rawDetails === undefined || rawDetails === null ? [] : [rawDetails];
       for (const entry of detailEntries) {
-        if (details.length >= 15) {
+        if (details.length >= MAX_DETAILS) {
           break;
         }
         if (typeof entry === 'string' || typeof entry === 'number') {

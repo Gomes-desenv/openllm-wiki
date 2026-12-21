@@ -2,7 +2,7 @@
   "name": "openllm-wiki",
   "displayName": "OpenLLM Wiki",
   "description": "Transforme qualquer pasta em uma wiki viva em Markdown, gerada por IA, com leitor integrado e grafo de conexões no estilo Obsidian. Construído pelo Cérebro Studio.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "cerebro-studio",
   "author": {
     "name": "Gomes"

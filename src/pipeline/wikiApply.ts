@@ -22,7 +22,7 @@ export async function prepareReviewWorkspace(kbPath: string): Promise<string> {
   const stage = await fs.mkdtemp(path.join(kbPath, '.openllm-review-'));
   try {
     for (const entry of entries) {
-      if (entry.startsWith('.openllm-review-') || entry.startsWith('.openllm-apply-') || entry.startsWith('.openllm-recovered-')) continue;
+      if (entry.startsWith('.openllm-review-') || entry.startsWith('.openllm-apply-') || entry.startsWith('.openllm-recovered-') || entry === '.openllm-versions') continue;
       const managed = MANAGED_ARTIFACTS.includes(process.platform === 'win32' ? entry.toLowerCase() : entry);
       await fs.cp(path.join(kbPath, entry), path.join(stage, entry), {
         recursive: true,

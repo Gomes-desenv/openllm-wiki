@@ -5,6 +5,7 @@ coverage/
 __pycache__/
 *.vsix
 !baixei-aqui/openllm-wiki-0.3.0.vsix
+!baixei-aqui/openllm-wiki-0.4.0.vsix
 *.log
 .DS_Store
 Thumbs.db

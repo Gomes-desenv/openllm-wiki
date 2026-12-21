@@ -9,6 +9,7 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import type {
   DigestContribution,
+  DataTable,
   DigestSourceSummary,
   DomainKind,
   MergedContradiction,
@@ -35,7 +36,7 @@ import { toTag } from '../util/tokens';
 import { sha256Hex } from '../util/hash';
 import { assertSafeWikiPath, writeWikiFile } from '../util/safeWikiPath';
 import { loadPages, parseFrontmatter } from './graph';
-import { sanitizeWikilinks } from './normalize';
+import { MAX_DETAILS, MAX_KEY_POINTS, sanitizeWikilinks } from './normalize';
 import { DOMAIN_PROFILES } from './prompts';
 import { markGeneratedGuidance } from './guidance';
 
@@ -64,6 +65,7 @@ export interface WriterLabels {
   risks: string;
   openQuestions: string;
   keyPoints: string;
+  dataTables: string;
   connections: string;
   whereAppears: string;
   contradictions: string;
@@ -111,6 +113,7 @@ export const WRITER_LABELS: Record<OutputLanguage, WriterLabels> = {
     risks: 'Riscos e lacunas',
     openQuestions: 'Perguntas abertas',
     keyPoints: 'Pontos-chave',
+    dataTables: 'Dados e valores',
     connections: 'Conexões',
     whereAppears: 'Onde aparece',
     contradictions: 'Contradições',
@@ -156,6 +159,7 @@ export const WRITER_LABELS: Record<OutputLanguage, WriterLabels> = {
     risks: 'Risks and gaps',
     openQuestions: 'Open questions',
     keyPoints: 'Key points',
+    dataTables: 'Data and values',
     connections: 'Connections',
     whereAppears: 'Appears in',
     contradictions: 'Contradictions',
@@ -201,6 +205,7 @@ export const WRITER_LABELS: Record<OutputLanguage, WriterLabels> = {
     risks: 'Riesgos y lagunas',
     openQuestions: 'Preguntas abiertas',
     keyPoints: 'Puntos clave',
+    dataTables: 'Datos y valores',
     connections: 'Conexiones',
     whereAppears: 'Aparece en',
     contradictions: 'Contradicciones',
@@ -359,6 +364,22 @@ export function mergeDigests(digests: NormalizedBatchDigest[]): MergeDigestResul
         const key = normalizeTitle(point);
         if (key && !existing.keyPoints.some((p) => normalizeTitle(p) === key)) {
           existing.keyPoints.push(point);
+        }
+      }
+      for (const table of source.dataTables ?? []) {
+        const tables = (existing.dataTables ??= []);
+        const key = normalizeTitle(table.title);
+        const same = tables.find((t) => normalizeTitle(t.title) === key && t.columns.join('|') === table.columns.join('|'));
+        if (!same) {
+          tables.push({ title: table.title, columns: table.columns.slice(), rows: table.rows.map((r) => r.slice()) });
+          continue;
+        }
+        const seenRows = new Set(same.rows.map((r) => r.join('\u0000')));
+        for (const row of table.rows) {
+          if (!seenRows.has(row.join('\u0000'))) {
+            seenRows.add(row.join('\u0000'));
+            same.rows.push(row.slice());
+          }
         }
       }
     }
@@ -572,6 +593,7 @@ export interface PlannedSource {
   wikiPath: string;
   summary: string;
   keyPoints: string[];
+  dataTables: DataTable[];
   importance: number;
   language: string;
 }
@@ -692,6 +714,7 @@ export function createWikiPlan(params: {
       wikiPath: `wiki/sources/${slug}.md`,
       summary,
       keyPoints: summaryData?.keyPoints ?? [],
+      dataTables: summaryData?.dataTables ?? [],
       importance: summaryData?.importance ?? 3,
       language: file.language,
     });
@@ -713,6 +736,10 @@ export function createWikiPlan(params: {
 /* -------------------------------------------------------------------------- */
 /*                            Digest para a síntese                           */
 /* -------------------------------------------------------------------------- */
+
+// Teto de caracteres por lista (pontos-chave/detalhes) em cada linha do digest, para que o
+// orçamento total não seja consumido por poucos itens.
+const DIGEST_LIST_CHARS = 2400;
 
 /** Monta o digest compacto (limite ~60.000 caracteres) enviado à síntese. */
 export function buildSynthesisDigest(params: {
@@ -743,8 +770,8 @@ export function buildSynthesisDigest(params: {
     if (truncated) {
       break;
     }
-    const points = source.keyPoints.slice(0, 4).join('; ');
-    const line = `- [${source.path}] ${source.title}: ${truncateText(source.summary || source.title, 600)} (importância ${source.importance}${points ? `; pontos: ${truncateText(points, 400)}` : ''})`;
+    const points = source.keyPoints.slice(0, MAX_KEY_POINTS).join('; ');
+    const line = `- [${source.path}] ${source.title}: ${truncateText(source.summary || source.title, 600)} (importância ${source.importance}${points ? `; pontos: ${truncateText(points, DIGEST_LIST_CHARS)}` : ''})`;
     tryPush(line);
   }
   if (sources.length === 0) {
@@ -769,7 +796,7 @@ export function buildSynthesisDigest(params: {
       if (truncated) {
         break;
       }
-      const details = entity.details.slice(0, 3).map((d) => truncateText(d.text, 160)).join('; ');
+      const details = truncateText(entity.details.slice(0, MAX_DETAILS).map((d) => truncateText(d.text, 160)).join('; '), DIGEST_LIST_CHARS);
       tryPush(
         `- ${entity.name} (${entity.kind}; ${entity.sources.length} fontes): ${truncateText(entity.description, 500)}${details ? ` [detalhes: ${details}]` : ''}`
       );
@@ -786,7 +813,7 @@ export function buildSynthesisDigest(params: {
       if (truncated) {
         break;
       }
-      const details = concept.details.slice(0, 3).map((d) => truncateText(d.text, 160)).join('; ');
+      const details = truncateText(concept.details.slice(0, MAX_DETAILS).map((d) => truncateText(d.text, 160)).join('; '), DIGEST_LIST_CHARS);
       tryPush(
         `- ${concept.name} (${concept.kind}; ${concept.sources.length} fontes): ${truncateText(concept.description, 500)}${details ? ` [detalhes: ${details}]` : ''}`
       );
@@ -1020,6 +1047,20 @@ function renderContributionBody(planned: PlannedContribution, helpers: RenderHel
   };
 }
 
+function tableCellText(value: string): string {
+  return value.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim() || '—';
+}
+
+export function renderDataTable(table: DataTable): string[] {
+  const lines = [`### ${table.title}`, ''];
+  lines.push(`| ${table.columns.map(tableCellText).join(' | ')} |`);
+  lines.push(`| ${table.columns.map(() => '---').join(' | ')} |`);
+  for (const row of table.rows) {
+    lines.push(`| ${row.map(tableCellText).join(' | ')} |`);
+  }
+  return lines;
+}
+
 function renderSourceBody(planned: PlannedSource, helpers: RenderHelpers): string {
   const { labels } = helpers;
   const summary = planned.summary || labels.sourceFallback.replace('{path}', planned.path);
@@ -1031,6 +1072,13 @@ function renderSourceBody(planned: PlannedSource, helpers: RenderHelpers): strin
       lines.push(`- ${point}`);
     }
     lines.push('');
+  }
+
+  if (planned.dataTables.length > 0) {
+    lines.push(`## ${labels.dataTables}`, '');
+    for (const table of planned.dataTables) {
+      lines.push(...renderDataTable(table), '');
+    }
   }
 
   // Relacionados: entidades e conceitos que citam esta fonte.

@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square" alt="Licença MIT" /></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-0.3.1-38bdf8?style=flat-square" alt="Versão 0.3.1" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/vers%C3%A3o-0.4.0-38bdf8?style=flat-square" alt="Versão 0.4.0" /></a>
   <img src="https://img.shields.io/badge/VS%20Code-%5E1.95-007ACC?style=flat-square&logo=visualstudiocode&logoColor=white" alt="VS Code 1.95 ou superior" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
   <img src="https://img.shields.io/badge/distribui%C3%A7%C3%A3o-.vsix-8b5cf6?style=flat-square" alt="Distribuição em .vsix" />
@@ -20,7 +20,7 @@
 | | |
 | --- | --- |
 | **Extensão** | `cerebro-studio.openllm-wiki` |
-| **Versão** | 0.3.1 |
+| **Versão** | 0.4.0 |
 | **VS Code** | 1.95 ou superior |
 | **Licença** | MIT |
 | **Provedores de IA** | Modelos do VS Code, OpenAI-compatível, Anthropic e Gemini |
@@ -46,7 +46,7 @@
 - [Atalhos de teclado](#atalhos-de-teclado)
 - [Boas práticas com git](#boas-práticas-com-git)
 - [Solução de problemas](#solução-de-problemas)
-- [Limitações conhecidas da v0.3.1](#limitações-conhecidas-da-v031)
+- [Limitações conhecidas da v0.4.0](#limitações-conhecidas-da-v040)
 - [Desenvolvimento e testes](#desenvolvimento-e-testes)
 - [Documentação](#documentação)
 - [Licença e créditos](#licença-e-créditos)
@@ -97,7 +97,7 @@ sua pasta/                                   nada aqui é alterado
    │  2. Fontes brutas     copia o texto de cada arquivo para openllm-wiki/raw/sources/ e anota
    │                       o hash SHA-256 no raw/manifest.json
    │  3. Análise em lotes  a IA lê lotes de até openllm.batchChars caracteres e devolve resumo,
-   │                       pontos-chave, entidades, conceitos, relações e contradições (JSON)
+   │                       pontos-chave, tabelas de dados, entidades, conceitos, relações e contradições (JSON)
    │  4. Mescla            o código (não a IA) funde entidades e conceitos por slug e
    │                       deduplica relações, contradições e perguntas
    │  5. Síntese           1 chamada à IA lê um digest da mescla e escreve overview.md,
@@ -119,10 +119,15 @@ openllm-wiki/
 ## Recursos
 
 - **Wiki em Markdown puro.** `overview.md`, uma página por fonte, páginas de entidades e conceitos, temas de síntese e respostas salvas. Tudo com frontmatter YAML e `[[wikilinks]]`, portátil para GitHub, Obsidian ou qualquer editor.
-- **Leitor integrado (aba Wiki).** Busca sem acento por título, resumo e tags, grupos colapsáveis, cabeçalho com tipo, fontes e datas, corpo renderizado, backlinks clicáveis e botões "Editar no VS Code" e "Ver no grafo".
+- **Leitor integrado (aba Wiki).** Busca sem acento por título, resumo e tags, grupos colapsáveis, cabeçalho com tipo, fontes e datas, corpo renderizado, backlinks clicáveis e botões "Editar no VS Code" e "Ver no grafo". "Ver no grafo" abre o grafo com a página em destaque ("Você está aqui"): o nó pulsa, as conexões diretas ficam acesas e o restante é esmaecido. O cartão do destaque permite voltar à página, recentralizar ou remover o destaque (`Esc`).
+- **Wiki aberta sempre visível.** No topo do painel, o nome da wiki analisada é clicável e leva à visão geral. Ao lado ficam **Trocar** (biblioteca de wikis, para abrir outra ou analisar uma nova pasta) e **Fechar wiki**.
+- **Retorno visual em todas as ações.** Ações que exigem espera mostram uma pílula de progresso no topo, com o tempo decorrido, e o botão acionado indica que está carregando. Os resultados aparecem em avisos destacados de sucesso, erro ou atenção.
 - **Grafo de conexões (aba Grafo).** Canvas com zoom, arrastar, ajustar à tela, busca, filtros por tipo (incluindo "mostrar órfãos"), cores por grupo, setas para relações de mão única, esmaecimento de rótulos, tamanho dos nós, espessura dos links e forças físicas ajustáveis ao vivo. As preferências ficam guardadas no estado do painel. Páginas `index.md` e `log.md` não entram no grafo.
 - **Resultado de cada execução (aba Resultado).** Progresso por etapa com porcentagem, lotes analisados e do cache, cancelar, métricas finais, conexões mais fortes (top hubs), principais descobertas, riscos e lacunas, perguntas abertas, limites e arquivos ignorados por motivo. Ao terminar, um cartão com o resumo aparece sobre o grafo.
-- **Perguntar à Wiki.** A consulta seleciona até 8 páginas relevantes (relevância lexical + grau no grafo), responde no idioma configurado, cita as fontes e permite salvar a resposta em `wiki/queries/` com um clique, atualizando índice, log e grafo.
+- **Perguntar à Wiki.** A consulta seleciona até 8 páginas relevantes (relevância lexical + grau no grafo), responde no idioma configurado e cita as fontes.
+- **Busca nos arquivos do projeto.** Quando a wiki não cobre a pergunta, o botão **Buscar nos arquivos do projeto** (com confirmação) lê os arquivos da pasta de origem, ou os retratos de `raw/sources/`, e responde com evidências `arquivo:linha`. Nada é executado.
+- **Integrar na wiki.** Uma resposta útil é incorporada **nas páginas certas**: seções novas ou ampliadas nas páginas consultadas e nas que já citam os arquivos das evidências e, se preciso, uma página de entidade, conceito ou síntese ligada a elas. Antes de gravar, o painel mostra um diff para aprovar ou rejeitar. **Salvar como consulta** continua disponível e cria uma página em `wiki/queries/`.
+- **Versões da wiki (aba Grafo).** **Salvar versão** registra o estado atual como 0.0.1, 0.0.2 e assim por diante. A barra de versões permite navegar entre elas, comparar uma versão com outra ou com o estado atual e destacar no grafo páginas e conexões adicionadas (verde), removidas (vermelho tracejado) e alteradas (âmbar). Também é possível ver o diff textual e restaurar uma versão, com backup automático do estado atual. Antes de aplicar uma atualização das fontes ou integrar uma resposta, a extensão salva uma versão automaticamente.
 - **Lint sem IA.** Relatório em `.openllm/lint.md` com órfãos, links quebrados, páginas sem fontes, contradições registradas e perguntas sugeridas; tambem anexa uma entrada ao log. Não consome tokens.
 - **Revisão antes da ingestão.** Antes de qualquer chamada ao modelo, confira a lista e a prévia dos arquivos. Na atualização automática, somente fontes alteradas e fontes a até 2 conexões no grafo aparecem na seleção; você pode desmarcar qualquer uma. Apenas as selecionadas são analisadas, e lotes inalterados podem usar o cache.
 - **Proposta revisável antes de gravar.** Quando as fontes mudam, o painel mostra um alerta neon, prepara uma proposta em área temporária e exibe um diff no estilo da extensão. A wiki atual só muda depois de **Aplicar**; você também pode **Editar antes de aplicar** ou **Rejeitar**.
@@ -145,13 +150,13 @@ openllm-wiki/
 
 ## Instalação
 
-### Opção 1: arquivo `.vsix` da v0.3.1
+### Opção 1: arquivo `.vsix` da v0.4.0
 
-1. Baixe [OpenLLM Wiki 0.3.1 (.vsix)](https://raw.githubusercontent.com/Gomes-desenv/openllm-wiki/main/baixei-aqui/openllm-wiki-0.3.1.vsix). No repositório, o arquivo fica em `baixei-aqui/openllm-wiki-0.3.1.vsix`.
+1. Baixe [OpenLLM Wiki 0.4.0 (.vsix)](https://github.com/Gomes-desenv/openllm-wiki/releases/download/v0.4.0/openllm-wiki-0.4.0.vsix). No repositório, o arquivo fica em `baixei-aqui/openllm-wiki-0.4.0.vsix`.
 2. No VS Code, abra a aba **Extensões**, clique em `...` (canto superior direito) e escolha **Install from VSIX...**. Ou use o terminal:
 
 ```bash
-code --install-extension "caminho/para/openllm-wiki-0.3.1.vsix"
+code --install-extension "caminho/para/openllm-wiki-0.4.0.vsix"
 ```
 
 3. Confie na pasta ou no workspace ao abrir (veja abaixo).
@@ -169,7 +174,7 @@ Depois, abra a pasta do projeto no VS Code e pressione `F5` para iniciar uma jan
 
 ### Opção 3: VS Code Marketplace
 
-A publicação no Marketplace não faz parte da v0.3.1; a distribuição do pacote é pelo arquivo `.vsix`.
+A publicação no Marketplace não faz parte da v0.4.0; a distribuição do pacote é pelo arquivo `.vsix`.
 
 ### Confiança no workspace (Restricted Mode)
 
@@ -199,7 +204,7 @@ Você pode iniciar de três jeitos:
 
 Escolha a pasta. A extensão cria `<pasta>/openllm-wiki/`, abre o painel e começa a execução. Acompanhe na aba **Resultado**; para interromper, use **Cancelar** (no topo) ou o botão de cancelar do progresso. Ao terminar com sucesso, o grafo aparece com um cartão de resumo da wiki pronta.
 
-> **Atenção aos tokens:** a v0.3.1 não exibe uma prévia de custo. A primeira execução chama o provedor somente depois da seleção e confirmação das fontes. Veja [Privacidade, custos e segurança](#privacidade-custos-e-segurança) para estimar o consumo e limitar os custos.
+> **Atenção aos tokens:** a v0.4.0 não exibe uma prévia de custo. A primeira execução chama o provedor somente depois da seleção e confirmação das fontes. Veja [Privacidade, custos e segurança](#privacidade-custos-e-segurança) para estimar o consumo e limitar os custos.
 
 ### 3. Explore
 
@@ -210,7 +215,9 @@ Escolha a pasta. A extensão cria `<pasta>/openllm-wiki/`, abre o painel e come�
 
 ### 4. Pergunte à wiki e arquive boas respostas
 
-Use **Perguntar à Wiki** (botão no topo do painel, ícone na barra lateral ou comando na paleta). Digite a pergunta e envie com `Ctrl+Enter` (ou pelo botão **Perguntar**). A resposta cita páginas com `[[Título]]` clicáveis e lista as fontes consultadas. Se a resposta for útil, clique em **Salvar na wiki**: ela vira uma página em `wiki/queries/`, entra no índice, no log e no grafo.
+Use **Perguntar à Wiki** (botão no topo do painel, ícone na barra lateral ou comando na paleta). Digite a pergunta e envie com `Ctrl+Enter` (ou pelo botão **Perguntar**). A resposta cita páginas com `[[Título]]` clicáveis e lista as fontes consultadas. Se a wiki não tiver a informação, clique em **Buscar nos arquivos do projeto** e confirme: a resposta passa a citar trechos `arquivo:linha`. Se a resposta for útil, clique em **Integrar na wiki**. O modelo propõe onde incluí-la; você revisa o diff e aplica. Uma versão da wiki é salva antes da alteração. Também é possível usar **Salvar como consulta** para arquivar a resposta em `wiki/queries/`.
+
+> Páginas que receberam uma integração passam a contar como editadas. Por isso, a reanálise as **preserva** e não as reescreve automaticamente.
 
 ### 5. Reanalise quando algo mudar
 
@@ -367,7 +374,7 @@ Tudo o mais fica na sua máquina: `raw/` (retratos textuais das fontes e `manife
 
 ### Quanto custa (tokens e lotes)
 
-O OpenLLM Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.3.1 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
+O OpenLLM Wiki não cobra nada e não intermedeia o pagamento: o custo é o do provedor que você usa (ou zero em modelos locais). A v0.4.0 **não mostra uma estimativa de custo antes de iniciar**, então vale entender o volume:
 
 | Etapa | Volume enviado | Como limitar |
 | --- | --- | --- |
@@ -403,7 +410,8 @@ openllm-wiki/
 │   ├── entities/<slug>.md     # módulos, classes, serviços, pessoas, organizações...
 │   ├── concepts/<slug>.md     # padrões, arquitetura, algoritmos, temas, princípios...
 │   ├── synthesis/<slug>.md    # temas transversais gerados na síntese
-│   └── queries/<slug>.md      # respostas arquivadas com "Salvar na wiki"
+│   └── queries/<slug>.md      # respostas arquivadas com "Salvar como consulta"
+├── .openllm-versions/         # versões salvas da wiki (index.json, manifests/<versão>.json, blobs/<sha256>)
 └── .openllm/
     ├── state.json             # origem, pasta, domínio, provedor, modelo, último resultado, perguntas sugeridas...
     ├── graph.json             # grafo derivado (nós, arestas, data)
@@ -421,7 +429,7 @@ openllm-wiki/
 
 ## Idioma
 
-- A **interface** da extensão está em português do Brasil na v0.3.1 (abas, botões, avisos e relatórios).
+- A **interface** da extensão está em português do Brasil na v0.4.0 (abas, botões, avisos e relatórios).
 - A configuração `openllm.outputLanguage` (`pt-BR`, `en` ou `es`) controla o idioma do **conteúdo gerado**: páginas, resumos, respostas, perguntas sugeridas, `purpose.md` e `schema.md`.
 
 ## Atalhos de teclado
@@ -466,14 +474,14 @@ openllm-wiki/
 | Os ícones do OpenLLM Wiki não aparecem na barra de atividades | Verifique se a extensão está habilitada e recarregue a janela do VS Code se necessário. |
 | Quero recomeçar tudo com outro modelo | Troque o modelo em Ajustes e use **Regerar tudo** na aba Resultado; o cache é ignorado e todos os lotes são refeitos. |
 
-## Limitações conhecidas da v0.3.1
+## Limitações conhecidas da v0.4.0
 
 - **Só arquivos de texto.** A leitura de PDFs, DOCX, planilhas e imagens não faz parte desta versão (o roadmap prevê extratores opcionais).
 - **Sem busca vetorial ou embeddings.** A consulta usa relevância lexical somada ao grau no grafo, adequada a uma escala moderada (cerca de 100 fontes e centenas de páginas).
 - **Sem comunidades no grafo.** As cores representam o tipo de página; detecção de comunidades (Louvain) está no roadmap.
 - **Sem prévia de custo antes de gerar.** Revise as fontes e confirme antes das chamadas ao provedor; use também os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar para controlar o consumo.
 - **Interface fixa em português do Brasil.** Apenas o conteúdo gerado segue `openllm.outputLanguage`.
-- **Distribuição por `.vsix`.** A publicação no VS Code Marketplace não faz parte da v0.3.1.
+- **Distribuição por `.vsix`.** A publicação no VS Code Marketplace não faz parte da v0.4.0.
 - **Revisão semântica não valida fatos.** Ela aponta possíveis lacunas ou trechos desatualizados com referências para conferência humana; confirme as conclusões nas fontes.
 - **Conteúdo de IA merece revisão.** Resumos, relações, riscos e respostas podem conter imprecisões; as fontes e os links ajudam a conferir.
 

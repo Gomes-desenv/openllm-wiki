@@ -6,8 +6,8 @@ O OpenLLM Wiki é uma extensão local para VS Code que lê arquivos de uma pasta
 
 | Versão | Suporte a correções de segurança |
 | --- | --- |
-| 0.3.0 | Sim (versão atual) |
-| 0.1.x–0.2.x | Não |
+| 0.4.x | Sim (versão atual) |
+| 0.3.x e anteriores | Não |
 
 ## Como relatar uma vulnerabilidade
 
@@ -35,7 +35,7 @@ O OpenLLM Wiki é uma extensão local para VS Code que lê arquivos de uma pasta
 - **Prompt injection a partir de arquivos.** Os prompts tratam o conteúdo das fontes como dados e pedem ao modelo para ignorar instruções contidas neles, mas nenhum filtro é infalível. Evite gerar wikis a partir de fontes não confiáveis esperando imunidade total e revise o resultado.
 - **Dados enviados ao provedor.** O conteúdo textual dos arquivos incluídos e as orientações em `schema.md`/`purpose.md` são enviados diretamente ao provedor de IA que você escolher, conforme a política de privacidade dele. Cada arquivo de orientação é limitado a 12 KiB. Modelos locais (Ollama, LM Studio) mantêm tudo na sua máquina.
 - **`raw/sources/` é uma cópia local.** Ele guarda o texto dos arquivos incluídos. Não versione nem compartilhe a pasta `openllm-wiki/` se a pasta original tiver conteúdo sensível; ajuste `openllm.excludeGlobs` e o `.gitignore` do seu projeto.
-- **Custo é responsabilidade do provedor escolhido.** O OpenLLM Wiki não cobra nem intermedeia pagamentos. A v0.3.0 não exibe estimativa de custo antes de gerar; use os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar.
+- **Custo é responsabilidade do provedor escolhido.** O OpenLLM Wiki não cobra nem intermedeia pagamentos. A v0.4.0 não exibe estimativa de custo antes de gerar; use os limites de arquivos, caracteres e lotes, o cache e o botão Cancelar.
 
 ## Boas práticas recomendadas
 

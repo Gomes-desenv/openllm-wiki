@@ -8,7 +8,7 @@ import type { DomainKind, OutputLanguage } from '../types';
 import { RELATION_TYPES } from './normalize';
 
 /** Versão dos prompts: alterar invalida o cache de lotes e de síntese. */
-export const PROMPT_VERSION = 'openllm-wiki/2026-12-17.2';
+export const PROMPT_VERSION = 'openllm-wiki/2026-12-18.2';
 
 export interface WikiGuidance {
   schema: string;
@@ -139,7 +139,7 @@ export function buildBatchPrompt(params: BatchPromptParams): PromptMessages {
     '',
     'Formato obrigatório do JSON:',
     '{',
-    '  "sources": [{ "id": "[F1]", "title": "título curto da página", "summary": "resumo de 2 a 4 frases", "key_points": ["ponto-chave 1", "..."], "importance": 1 }],',
+    '  "sources": [{ "id": "[F1]", "title": "título curto da página", "summary": "resumo de 2 a 4 frases", "key_points": ["ponto-chave 1", "..."], "data_tables": [{ "title": "Produtos", "columns": ["código", "nome", "preço", "estoque inicial"], "rows": [["cafe", "Café", "12", "8"]] }], "importance": 1 }],',
     '  "entities": [{ "name": "Nome", "kind": "tipo curto", "description": "parágrafo explicativo", "details": ["detalhe objetivo"], "sources": ["[F1]"] }],',
     '  "concepts": [{ "name": "Nome", "kind": "tipo curto", "description": "parágrafo explicativo", "details": ["detalhe objetivo"], "sources": ["[F1]"] }],',
     '  "relations": [{ "from": "Nome origem", "from_kind": "entity", "to": "Nome destino", "to_kind": "concept", "type": "uses", "description": "por que se relacionam", "sources": ["[F1]"] }],',
@@ -152,6 +152,9 @@ export function buildBatchPrompt(params: BatchPromptParams): PromptMessages {
     '- "entities": coisas concretas e nomeadas presentes no conteúdo (ignore palavras genéricas).',
     '- "concepts": ideias, padrões, temas, métodos e conceitos que atravessam o conteúdo.',
     '- "details": lista de fatos objetivos e verificáveis, não opiniões.',
+    '- Dados concretos: preserve os valores literais exatamente como aparecem nas fontes, com unidade quando houver. Isso inclui cadastros e tabelas iniciais (ex.: cada produto com preço e quantidade, cada cliente com categoria), constantes, limites, percentuais e faixas, valores padrão de parâmetros, códigos de erro com a condição que os dispara e textos literais de eventos ou mensagens. Registre-os nos "key_points" da fonte e nos "details" da entidade ou conceito correspondente; não os resuma como "valores configurados" ou "preço definido no código".',
+    '- "data_tables": use quando a fonte tiver dados tabulares ou enumeráveis (cadastros, catálogos, constantes, faixas, códigos de erro com a condição, textos de eventos). Uma tabela por conjunto, com todas as linhas presentes na fonte e células com o valor literal. Se não houver dados assim, devolva lista vazia.',
+    '- Liste todos os pontos-chave e detalhes relevantes, sem repetir a mesma informação em frases diferentes.',
     '- "relations": use somente nomes que existam em "entities" ou "concepts" deste mesmo JSON. Tipos permitidos: ' + RELATION_LIST + '.',
     `- "contradictions": só quando duas ou mais fontes do lote divergirem de fato; caso contrário, lista vazia.`,
     '- "open_questions": até 6 perguntas curtas e relevantes.',
@@ -290,7 +293,9 @@ export function buildQueryPrompt(params: QueryPromptParams): PromptMessages {
     'Se as páginas não contiverem informação suficiente para responder, diga isso com clareza em vez de adivinhar, e indique o que falta.',
     'Cite os títulos das páginas usadas no formato exato [[Título]] (apenas títulos fornecidos).',
     'Responda em Markdown puro, sem HTML, com parágrafos curtos e bullets quando ajudar.',
+    'Não presuma unidades, moedas, valores ou passos que as páginas não informam.',
     `Escreva a resposta em ${langName}.`,
+    `Na ÚLTIMA linha, sozinha, escreva exatamente ${COVERAGE_MARKER}<nivel>, onde <nivel> é "completa" (as páginas respondem tudo), "parcial" (falta algum dado necessário) ou "insuficiente" (as páginas não respondem).`,
     DATA_RULE,
   ].join('\n');
 
@@ -306,6 +311,76 @@ export function buildQueryPrompt(params: QueryPromptParams): PromptMessages {
     parts.push('=== FIM DA PÁGINA ===');
     parts.push('');
   }
-  parts.push('Responda à pergunta citando as páginas usadas com [[Título]].');
+  parts.push(`Responda à pergunta citando as páginas usadas com [[Título]] e termine com a linha ${COVERAGE_MARKER}<nivel>.`);
+  return { system, user: parts.join('\n') };
+}
+
+/** Prefixo da linha de cobertura pedida ao modelo nas consultas. */
+export const COVERAGE_MARKER = 'COBERTURA: ';
+
+export interface CodeQuerySnippet {
+  path: string;
+  startLine: number;
+  endLine: number;
+  kind: string;
+  reason: 'match' | 'definition';
+  text: string;
+}
+
+export interface CodeQueryPromptParams {
+  language: OutputLanguage;
+  question: string;
+  pages: QueryPromptPage[];
+  snippets: CodeQuerySnippet[];
+}
+
+function numberedLines(text: string, startLine: number): string {
+  const lines = text.split('\n');
+  const width = String(startLine + lines.length - 1).length;
+  return lines.map((line, index) => `${String(startLine + index).padStart(width, ' ')}| ${line}`).join('\n');
+}
+
+/**
+ * Prompt da consulta complementar: páginas da wiki + trechos atuais dos arquivos
+ * do projeto. Pede entendimento do comportamento (passo a passo, diagnóstico de
+ * erros, funcionamento de telas), citando arquivo:linha e separando fatos de inferências.
+ */
+export function buildCodeQueryPrompt(params: CodeQueryPromptParams): PromptMessages {
+  const langName = LANGUAGE_NAMES[params.language] ?? LANGUAGE_NAMES['pt-BR'];
+  const system = [
+    'Você é um engenheiro que explica um sistema lendo a wiki dele e trechos atuais dos arquivos do projeto.',
+    'A wiki não cobria a pergunta por completo; use os trechos de arquivos como fonte principal e a wiki como contexto.',
+    'Responda com entendimento do comportamento, não apenas com nomes de arquivos:',
+    '- "Como fazer/usar": passo a passo concreto (comandos, parâmetros, ordem das chamadas, pré-condições e validações).',
+    '- "Como funciona": fluxo de dados e de controle, regras, valores e estados, na ordem em que o código os executa.',
+    '- Erros ou "algo quebrou": onde o erro nasce, condição que o dispara, como reproduzir pela leitura do código, correção provável e como verificar.',
+    '- Telas/interfaces: componentes, campos, ações do usuário, handlers chamados, validações e dados exibidos.',
+    '- Cálculos: refaça a conta passo a passo com os valores e unidades exatamente como aparecem no código.',
+    'Cite cada afirmação vinda dos arquivos no formato `caminho:linha` ou `caminho:inicio-fim`, usando só caminhos e linhas fornecidos.',
+    'Cite páginas da wiki apenas no formato [[Título]] com títulos fornecidos.',
+    'Marque com "Inferência:" tudo que não estiver explícito nos trechos. Nunca invente unidades, moedas, comandos ou arquivos.',
+    'Você NÃO executou o código; não afirme resultados de execução, apenas o que decorre da leitura.',
+    'Se os trechos também não responderem, diga o que falta e onde provavelmente procurar.',
+    'Responda em Markdown puro, sem HTML.',
+    `Escreva a resposta em ${langName}.`,
+    `Na ÚLTIMA linha, sozinha, escreva exatamente ${COVERAGE_MARKER}<nivel> ("completa", "parcial" ou "insuficiente").`,
+    DATA_RULE,
+  ].join('\n');
+
+  const parts: string[] = [`Pergunta: ${params.question}`, ''];
+  if (params.pages.length > 0) {
+    parts.push('Páginas da wiki (DADOS):', '');
+    for (const page of params.pages) {
+      parts.push(`=== PÁGINA: ${page.title} (${page.path}) ===`, page.body, '=== FIM DA PÁGINA ===', '');
+    }
+  }
+  parts.push('Trechos dos arquivos do projeto, com número de linha (DADOS):', '');
+  for (const snippet of params.snippets) {
+    const why = snippet.reason === 'definition' ? 'definição chamada por outro trecho' : 'relacionado à pergunta';
+    parts.push(`=== ARQUIVO: ${snippet.path}:${snippet.startLine}-${snippet.endLine} [${snippet.kind}; ${why}] ===`);
+    parts.push(numberedLines(snippet.text, snippet.startLine));
+    parts.push('=== FIM DO ARQUIVO ===', '');
+  }
+  parts.push(`Responda citando \`caminho:linha\` e [[Título]], e termine com a linha ${COVERAGE_MARKER}<nivel>.`);
   return { system, user: parts.join('\n') };
 }

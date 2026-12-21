@@ -19,8 +19,11 @@ function unmatchedLines(lines: string[], other: string[]): string[] {
 export function createWikiUpdateDiff(
   before: ReadonlyMap<string, string>,
   after: ReadonlyMap<string, string>,
-  changedSources: string[]
+  changedSources: string[],
+  limits: { maxFiles?: number; maxLinesPerSide?: number } = {}
 ): WikiUpdateDiff {
+  const maxFiles = limits.maxFiles ?? MAX_FILES;
+  const maxLines = limits.maxLinesPerSide ?? MAX_LINES_PER_SIDE;
   const paths = [...new Set([...before.keys(), ...after.keys()])].sort();
   const files: WikiDiffFile[] = [];
   let truncated = false;
@@ -38,11 +41,11 @@ export function createWikiUpdateDiff(
       removedLines.push('[linhas reordenadas]');
       addedLines.push('[linhas reordenadas]');
     }
-    const removals = removedLines.slice(0, MAX_LINES_PER_SIDE);
-    const additions = addedLines.slice(0, MAX_LINES_PER_SIDE);
-    if (removedLines.length > MAX_LINES_PER_SIDE || addedLines.length > MAX_LINES_PER_SIDE) truncated = true;
+    const removals = removedLines.slice(0, maxLines);
+    const additions = addedLines.slice(0, maxLines);
+    if (removedLines.length > maxLines || addedLines.length > maxLines) truncated = true;
     files.push({ path: pagePath, status, additions, removals, reordered });
-    if (files.length >= MAX_FILES) {
+    if (files.length >= maxFiles) {
       truncated ||= paths.slice(paths.indexOf(pagePath) + 1).some((candidate) => before.get(candidate) !== after.get(candidate));
       break;
     }

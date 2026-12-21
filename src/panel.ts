@@ -13,6 +13,7 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type {
+  AskMode,
   AskResponsePayload,
   AskSourceRef,
   ExtToWebview,
@@ -49,7 +50,10 @@ import { runLint } from './pipeline/lint';
 import { scanFolder } from './pipeline/scanner';
 import { hasAmbiguousSourcePaths, hasScannableSourcesInScope, restrictScanToScope, reviewedSourcesUnchanged, selectReviewedSources } from './pipeline/sourceReview';
 import { reviewWikiSemantics } from './pipeline/semanticReview';
-import { askWiki, saveQueryAnswer } from './pipeline/ask';
+import { askWiki, askWithCode, saveQueryAnswer } from './pipeline/ask';
+import { CODE_SEARCH_DEFAULTS } from './pipeline/codeSearch';
+import { applyAnswerIntegration, prepareAnswerIntegration, type PreparedIntegration } from './pipeline/integrate';
+import { compareVersions, createVersion, getVersionsState, restoreVersion } from './pipeline/versions';
 import { ingestWiki } from './pipeline/ingest';
 import { createWikiUpdateDiff, sourcesWithinTwoConnections } from './pipeline/wikiDiff';
 import { applyManagedWikiArtifacts, hashManagedWikiArtifacts, prepareReviewWorkspace, recoverInterruptedWikiApply } from './pipeline/wikiApply';
@@ -223,6 +227,8 @@ export class OpenLlmPanel {
   private askState: AskResponsePayload | null = null;
   private askSeq = 0;
   private askAbort: AbortController | null = null;
+  /** Wikis cujo envio de trechos de arquivos ao provedor já foi autorizado nesta sessão. */
+  private readonly codeSearchConsent = new Set<string>();
   private readonly lastPagePath = new Map<string, string>();
   private watcherDisposables: vscode.Disposable[] = [];
   private sourceWatcherDisposables: vscode.Disposable[] = [];
@@ -243,6 +249,8 @@ export class OpenLlmPanel {
   private readonly reviewQueuedByKb = new Set<string>();
   private readonly pendingWikiProposals = new Map<string, PendingWikiProposal>();
   private readonly applyingWikiProposals = new Set<string>();
+  private readonly pendingAnswerIntegrations = new Map<string, { id: string; kbPath: string; question: string; prepared: PreparedIntegration }>();
+  private integrating = false;
   private activeQueueItemId: string | null = null;
   private processingQueue = false;
 
@@ -1010,6 +1018,13 @@ export class OpenLlmPanel {
     }
 
     await fs.mkdir(proposal.kbPath, { recursive: true });
+    if (await isWikiFolder(proposal.kbPath)) {
+      try {
+        await createVersion(proposal.kbPath, { note: 'Antes de aplicar atualização das fontes' });
+      } catch (error) {
+        this.notice('warn', `Não foi possível salvar a versão anterior: ${safeErrorMessage(error)}`);
+      }
+    }
     const cleanupWarning = await applyManagedWikiArtifacts(proposal.stagedKbPath, proposal.kbPath, {
       beforeSwap: async () => {
         if (!(await proposalUnchanged())) {
@@ -1550,6 +1565,7 @@ export class OpenLlmPanel {
     }
     this.snapshot = { kb, pages, graph };
     this.post({ type: 'wikiUpdated', kb, pages, graph });
+    void this.postVersions();
 
     if (options.resetRunFromDisk) {
       const state = await readState(kbPath);
@@ -1863,6 +1879,16 @@ export class OpenLlmPanel {
           }
           break;
         }
+        case 'closeWiki':
+          if (!this.kbPath) break;
+          if (this.isRunning()) {
+            this.notice('warn', 'Aguarde a análise terminar (ou cancele) antes de fechar a wiki.');
+            break;
+          }
+          await this.setKbPath(null);
+          this.show('wikis');
+          this.notice('success', 'Wiki fechada. Escolha outra wiki ou analise uma nova pasta.');
+          break;
         case 'openWikiLibraryFolder':
           await this.revealLibraryFolder(message.kbPath);
           break;
@@ -1913,7 +1939,9 @@ export class OpenLlmPanel {
           await this.reviewSourceChanges();
           break;
         case 'applyWikiUpdate':
-          if (typeof message.proposalId === 'string') {
+          if (typeof message.proposalId === 'string' && this.pendingAnswerIntegrations.has(message.proposalId)) {
+            await this.applyAnswerIntegrationProposal(message.proposalId);
+          } else if (typeof message.proposalId === 'string') {
             await this.applyWikiUpdateProposal(message.proposalId);
           }
           break;
@@ -1923,7 +1951,10 @@ export class OpenLlmPanel {
           }
           break;
         case 'rejectWikiUpdate':
-          if (typeof message.proposalId === 'string') {
+          if (typeof message.proposalId === 'string' && this.pendingAnswerIntegrations.delete(message.proposalId)) {
+            this.post({ type: 'wikiUpdateDiff', diff: { changedSources: [], files: [], truncated: false, kind: 'answer' } });
+            this.notice('info', 'Integração descartada. Nada foi gravado na wiki.');
+          } else if (typeof message.proposalId === 'string') {
             await this.rejectWikiUpdateProposal(message.proposalId);
           }
           break;
@@ -1942,8 +1973,26 @@ export class OpenLlmPanel {
         case 'ask':
           void this.handleAsk(message.question);
           break;
+        case 'askWithCode':
+          void this.handleAsk(message.question, 'code');
+          break;
         case 'saveAnswer':
           await this.handleSaveAnswer(message.question, message.answer, message.sources);
+          break;
+        case 'integrateAnswer':
+          await this.handleIntegrateAnswer(message.question, message.answer);
+          break;
+        case 'listVersions':
+          await this.postVersions();
+          break;
+        case 'createVersion':
+          await this.handleCreateVersion(typeof message.note === 'string' ? message.note : '');
+          break;
+        case 'compareVersions':
+          await this.handleCompareVersions(message.from, message.to, message.showDiff === true);
+          break;
+        case 'restoreVersion':
+          await this.handleRestoreVersion(message.version);
           break;
         case 'generateWiki':
           await vscode.commands.executeCommand('openllm.generateWiki');
@@ -1960,6 +2009,9 @@ export class OpenLlmPanel {
       }
     } catch (error) {
       this.notice('error', safeErrorMessage(error));
+    } finally {
+      // Libera o indicador de carregamento que o webview liga ao enviar a ação.
+      if (type) this.post({ type: 'activity', id: type, done: true });
     }
   }
 
@@ -2080,6 +2132,7 @@ export class OpenLlmPanel {
       this.notice('warn', 'Aguarde a geração terminar antes de rodar o lint.');
       return;
     }
+    this.post({ type: 'activity', id: 'lint', label: 'Verificando a saúde da wiki…' });
     try {
       if (!(await isWikiFolder(kbPath))) {
         this.notice('warn', 'A wiki atual ainda não foi gerada. Rode "Gerar Wiki da Pasta" primeiro.');
@@ -2096,6 +2149,8 @@ export class OpenLlmPanel {
       );
     } catch (error) {
       this.notice('error', safeErrorMessage(error));
+    } finally {
+      this.post({ type: 'activity', id: 'lint', done: true });
     }
   }
 
@@ -2166,8 +2221,36 @@ export class OpenLlmPanel {
   /*                            Consulta (ask/save)                           */
   /* ---------------------------------------------------------------------- */
 
-  private async handleAsk(rawQuestion: unknown): Promise<void> {
+  private async handleAsk(rawQuestion: unknown, mode: AskMode = 'wiki'): Promise<void> {
     const question = typeof rawQuestion === 'string' ? rawQuestion.replace(/\s+/g, ' ').trim() : '';
+    if (mode === 'code') {
+      // Confirma o clique na hora: o webview mostra "aguardando autorização" em vez de parecer parado.
+      this.post({ type: 'codeSearchStatus', status: 'received' });
+    }
+    if (mode === 'code' && question && this.kbPath && !this.codeSearchConsent.has(path.resolve(this.kbPath))) {
+      let choice: string | undefined;
+      try {
+        const settingsForLabel = await getPublicSettings(this.context.secrets);
+        choice = await vscode.window.showWarningMessage(
+          'Buscar nos arquivos do projeto?',
+          {
+            modal: true,
+            detail:
+              `Trechos dos arquivos atuais da pasta de origem (até ${CODE_SEARCH_DEFAULTS.maxSnippets} trechos) serão enviados ao provedor "${settingsForLabel.provider}" junto com a pergunta. ` +
+              'Arquivos de segredos e exclusões configuradas continuam ignorados. Nada é executado e a wiki só muda se você aprovar a integração da resposta.',
+          },
+          'Buscar nesta sessão',
+        );
+      } catch (error) {
+        this.post({ type: 'codeSearchStatus', status: 'error', error: safeErrorMessage(error) });
+        return;
+      }
+      if (choice !== 'Buscar nesta sessão') {
+        this.post({ type: 'codeSearchStatus', status: 'cancelled' });
+        return;
+      }
+      this.codeSearchConsent.add(path.resolve(this.kbPath));
+    }
     this.askSeq += 1;
     const seq = this.askSeq;
     this.askAbort?.abort();
@@ -2187,7 +2270,7 @@ export class OpenLlmPanel {
       this.askState = payload;
       this.post({ type: 'ask', payload });
     };
-    setPayload({ phase: 'loading', question });
+    setPayload({ phase: 'loading', question, mode });
     if (stale()) {
       return;
     }
@@ -2212,7 +2295,7 @@ export class OpenLlmPanel {
       if (stale()) {
         return;
       }
-      const answer = await askWiki({
+      const common = {
         kbPath,
         question,
         provider,
@@ -2220,7 +2303,19 @@ export class OpenLlmPanel {
         temperature: settings.temperature,
         maxOutputTokens: settings.maxOutputTokens,
         signal: controller.signal,
-      });
+      };
+      const answer =
+        mode === 'code'
+          ? await askWithCode({
+              ...common,
+              scanOptions: {
+                maxFiles: settings.maxFiles,
+                maxFileBytes: settings.maxFileBytes,
+                maxTotalChars: settings.maxTotalChars,
+                excludeGlobs: settings.excludeGlobs,
+              },
+            })
+          : await askWiki(common);
       if (stale()) {
         return;
       }
@@ -2229,6 +2324,9 @@ export class OpenLlmPanel {
         question: answer.question,
         answer: answer.answer,
         sources: answer.sources,
+        mode: answer.mode,
+        coverage: answer.coverage,
+        evidence: answer.evidence,
       };
       setPayload(payload);
     } catch (error) {
@@ -2236,7 +2334,7 @@ export class OpenLlmPanel {
         return;
       }
       const message = safeErrorMessage(error);
-      setPayload({ phase: 'error', question, error: message });
+      setPayload({ phase: 'error', question, error: message, mode });
     } finally {
       if (this.askAbort === controller) {
         this.askAbort = null;
@@ -2262,21 +2360,23 @@ export class OpenLlmPanel {
         this.notice('warn', 'Gere a wiki antes de salvar respostas.');
         return;
       }
-      const saved = await saveQueryAnswer({ kbPath, question, answer, sources, now: new Date() });
+      const current = this.askState && this.askState.question === question ? this.askState : null;
+      const evidencePaths = (current?.evidence ?? []).map((item) => item.path);
+      const saved = await saveQueryAnswer({ kbPath, question, answer, sources: [...sources, ...evidencePaths], now: new Date() });
       // Atualiza painel/árvore com a nova página, índice, log e grafo.
       await this.refreshWikiState({ persistGraph: false, resendPage: false, sendRun: false, resetRunFromDisk: false });
 
       // Fontes da resposta atual (se a pergunta salva for a mesma da consulta exibida).
-      const payloadSources: AskSourceRef[] =
-        this.askState && this.askState.question === question && Array.isArray(this.askState.sources)
-          ? this.askState.sources
-          : [];
+      const payloadSources: AskSourceRef[] = current && Array.isArray(current.sources) ? current.sources : [];
       const payload: AskResponsePayload = {
         phase: 'done',
         question,
-        answer: this.askState && this.askState.question === question && this.askState.answer ? this.askState.answer : answer,
+        answer: current?.answer ? current.answer : answer,
         sources: payloadSources,
         savedPath: saved.path,
+        mode: current?.mode,
+        coverage: current?.coverage,
+        evidence: current?.evidence,
       };
       this.askState = payload;
       this.post({ type: 'ask', payload });
@@ -2284,6 +2384,156 @@ export class OpenLlmPanel {
     } catch (error) {
       this.notice('error', safeErrorMessage(error));
     }
+  }
+
+  private async handleIntegrateAnswer(rawQuestion: unknown, rawAnswer: unknown): Promise<void> {
+    const kbPath = this.kbPath;
+    const question = typeof rawQuestion === 'string' ? rawQuestion.replace(/\s+/g, ' ').trim() : '';
+    const answer = typeof rawAnswer === 'string' ? rawAnswer : '';
+    if (!kbPath || !(await isWikiFolder(kbPath))) {
+      this.notice('warn', 'Abra uma wiki gerada antes de integrar respostas.');
+      return;
+    }
+    if (!answer.trim()) {
+      this.notice('warn', 'Não há resposta para integrar.');
+      return;
+    }
+    if (this.runState.status === 'running' || this.integrating) {
+      this.notice('warn', 'Aguarde a operação em andamento terminar.');
+      return;
+    }
+    const current = this.askState && this.askState.question === question ? this.askState : null;
+    this.integrating = true;
+    this.notice('info', 'Procurando o lugar certo na wiki para esta resposta…');
+    try {
+      const settings = await getPublicSettings(this.context.secrets);
+      const provider = await buildProvider(settings, this.context.secrets, undefined, providerDeps());
+      const prepared = await prepareAnswerIntegration({
+        kbPath,
+        question,
+        answer,
+        sources: current?.sources ?? [],
+        evidence: current?.evidence ?? [],
+        provider,
+        language: settings.outputLanguage,
+        temperature: 0.1,
+        maxOutputTokens: settings.maxOutputTokens,
+      });
+      if (this.kbPath !== kbPath) return;
+      for (const id of [...this.pendingAnswerIntegrations.keys()]) {
+        if (this.pendingAnswerIntegrations.get(id)?.kbPath === kbPath) this.pendingAnswerIntegrations.delete(id);
+      }
+      const id = randomBytes(8).toString('hex');
+      this.pendingAnswerIntegrations.set(id, { id, kbPath, question, prepared });
+      const diff = createWikiUpdateDiff(prepared.before, prepared.after, prepared.evidencePaths, { maxFiles: 20, maxLinesPerSide: 120 });
+      this.post({
+        type: 'wikiUpdateDiff',
+        diff: { ...diff, proposalId: id, requiresDecision: true, kind: 'answer', note: prepared.note },
+      });
+      this.notice('info', 'Prévia pronta. Revise onde a resposta entraria antes de aplicar.');
+    } catch (error) {
+      this.notice('error', safeErrorMessage(error));
+    } finally {
+      this.integrating = false;
+    }
+  }
+
+  private async applyAnswerIntegrationProposal(id: string): Promise<void> {
+    const pending = this.pendingAnswerIntegrations.get(id);
+    if (!pending) {
+      this.notice('warn', 'Esta prévia não está mais disponível. Gere a integração novamente.');
+      return;
+    }
+    if (!this.kbPath || !sameWikiPath(this.kbPath, pending.kbPath)) {
+      this.notice('warn', 'A wiki aberta mudou. Volte para a wiki original para aplicar.');
+      return;
+    }
+    if (this.runState.status === 'running') {
+      this.notice('warn', 'Aguarde a geração da wiki terminar antes de aplicar.');
+      return;
+    }
+    this.pendingAnswerIntegrations.delete(id);
+    try {
+      const backup = await createVersion(pending.kbPath, { note: `Antes de integrar: ${pending.question}` });
+      const touched = await applyAnswerIntegration(pending.kbPath, pending.prepared, pending.question);
+      await this.refreshWikiState({ persistGraph: false, resendPage: true, sendRun: false, resetRunFromDisk: false });
+      this.post({ type: 'wikiUpdateDiff', diff: { changedSources: [], files: [], truncated: false, kind: 'answer' } });
+      if (this.askState && this.askState.question === pending.question && this.askState.phase === 'done') {
+        this.askState = { ...this.askState, savedPath: touched[0], integratedPaths: touched };
+        this.post({ type: 'ask', payload: this.askState });
+      }
+      this.notice(
+        'success',
+        `Resposta integrada em ${touched.length} página(s). Estado anterior guardado na versão ${backup.info.version}.`,
+      );
+    } catch (error) {
+      this.notice('error', safeErrorMessage(error));
+    }
+  }
+
+  private async postVersions(): Promise<void> {
+    const kbPath = this.kbPath;
+    if (!kbPath || !(await isWikiFolder(kbPath))) {
+      this.post({ type: 'versions', state: { versions: [], latest: null, dirty: false } });
+      return;
+    }
+    try {
+      const state = await getVersionsState(kbPath);
+      if (this.kbPath === kbPath) this.post({ type: 'versions', state });
+    } catch (error) {
+      this.notice('error', `Não foi possível ler as versões: ${safeErrorMessage(error)}`);
+    }
+  }
+
+  private async handleCreateVersion(note: string): Promise<void> {
+    const kbPath = this.kbPath;
+    if (!kbPath || !(await isWikiFolder(kbPath))) {
+      this.notice('warn', 'Abra uma wiki gerada para salvar uma versão.');
+      return;
+    }
+    if (this.runState.status === 'running') {
+      this.notice('warn', 'Aguarde a geração da wiki terminar antes de salvar uma versão.');
+      return;
+    }
+    const result = await createVersion(kbPath, { note });
+    await this.postVersions();
+    this.notice(
+      result.created ? 'success' : 'info',
+      result.created ? `Versão ${result.info.version} salva.` : `Nada mudou desde a versão ${result.info.version}.`,
+    );
+  }
+
+  private async handleCompareVersions(from: unknown, to: unknown, showDiff: boolean): Promise<void> {
+    const kbPath = this.kbPath;
+    if (!kbPath || typeof from !== 'string' || !from) {
+      this.post({ type: 'versionCompare', result: null });
+      return;
+    }
+    const target = typeof to === 'string' && to ? to : 'current';
+    const result = await compareVersions(kbPath, from, target);
+    if (this.kbPath === kbPath) this.post({ type: 'versionCompare', result, showDiff });
+  }
+
+  private async handleRestoreVersion(version: unknown): Promise<void> {
+    const kbPath = this.kbPath;
+    if (!kbPath || typeof version !== 'string' || !version) return;
+    if (this.runState.status === 'running') {
+      this.notice('warn', 'Aguarde a geração da wiki terminar antes de restaurar.');
+      return;
+    }
+    const choice = await vscode.window.showWarningMessage(
+      `Restaurar a versão ${version}?`,
+      {
+        modal: true,
+        detail: 'As páginas atuais serão substituídas pelas da versão escolhida. Antes disso, o estado atual é salvo como uma nova versão, então dá para desfazer.',
+      },
+      'Restaurar',
+    );
+    if (choice !== 'Restaurar') return;
+    const { backup } = await restoreVersion(kbPath, version);
+    await this.refreshWikiState({ persistGraph: true, resendPage: true, sendRun: false, resetRunFromDisk: false });
+    this.post({ type: 'versionCompare', result: null });
+    this.notice('success', `Versão ${version} restaurada. O estado anterior ficou na versão ${backup.version}.`);
   }
 
   /* ---------------------------------------------------------------------- */

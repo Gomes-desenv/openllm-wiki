@@ -354,11 +354,19 @@ export interface DigestContribution {
   sources: string[];
 }
 
+export interface DataTable {
+  title: string;
+  columns: string[];
+  rows: string[][];
+}
+
 export interface DigestSourceSummary {
   path: string;
   title: string;
   summary: string;
   keyPoints: string[];
+  /** Cadastros, constantes e códigos extraídos literalmente da fonte. */
+  dataTables?: DataTable[];
   importance: number;
   entities: string[];
   concepts: string[];
@@ -607,6 +615,48 @@ export interface WikiUpdateDiff {
   truncated: boolean;
   proposalId?: string;
   requiresDecision?: boolean;
+  /** `answer` = integração de resposta em páginas existentes (sem edição manual em pasta temporária). */
+  kind?: 'source' | 'answer' | 'version';
+  /** Explicação curta do que foi integrado e onde. */
+  note?: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                               Versionamento                                */
+/* -------------------------------------------------------------------------- */
+
+export interface WikiVersionInfo {
+  /** Número semântico (0.0.1, 0.0.2…). */
+  version: string;
+  createdAt: string;
+  note: string;
+  pageCount: number;
+  linkCount: number;
+}
+
+export interface WikiVersionsState {
+  /** Mais recente primeiro. */
+  versions: WikiVersionInfo[];
+  latest: string | null;
+  /** Conteúdo atual difere da última versão salva (ou não há versão). */
+  dirty: boolean;
+}
+
+export interface VersionGraphStatus {
+  nodes: Record<string, 'added' | 'removed' | 'changed'>;
+  edges: Record<string, 'added' | 'removed'>;
+}
+
+export interface VersionCompareResult {
+  from: string;
+  /** Versão de destino ou `current`. */
+  to: string;
+  diff: WikiUpdateDiff;
+  /** Grafo do destino acrescido dos nós e arestas removidos. */
+  graph: GraphData;
+  status: VersionGraphStatus;
+  pages: { added: number; removed: number; changed: number };
+  links: { added: number; removed: number };
 }
 
 export interface SourceChangesPending {
@@ -627,6 +677,19 @@ export interface AskSourceRef {
 
 export type AskPhase = 'loading' | 'done' | 'error';
 
+/** Cobertura declarada pelo modelo (`unknown` quando a linha de cobertura falta). */
+export type AskCoverage = 'complete' | 'partial' | 'insufficient' | 'unknown';
+
+/** Origem da resposta: só a wiki, ou wiki + trechos dos arquivos do projeto. */
+export type AskMode = 'wiki' | 'code';
+
+export interface AskEvidenceRef {
+  path: string;
+  startLine: number;
+  endLine: number;
+  kind: string;
+}
+
 /* -------------------------------------------------------------------------- */
 /*                          Protocolo do Webview                              */
 /* -------------------------------------------------------------------------- */
@@ -638,6 +701,11 @@ export interface AskResponsePayload {
   sources?: AskSourceRef[];
   savedPath?: string;
   error?: string;
+  mode?: AskMode;
+  coverage?: AskCoverage;
+  evidence?: AskEvidenceRef[];
+  /** Páginas que receberam a resposta via "Integrar na wiki". */
+  integratedPaths?: string[];
 }
 
 export interface InitPayload {
@@ -676,6 +744,11 @@ export type ExtToWebview =
   | { type: 'wikiUpdateDiff'; diff: WikiUpdateDiff }
   | { type: 'sourceChangesPending'; state: SourceChangesPending }
   | { type: 'ask'; payload: AskResponsePayload }
+  /** Indicador de carregamento: liga com `label`, desliga com `done`. `id` = tipo da ação. */
+  | { type: 'activity'; id: string; label?: string; done?: boolean }
+  | { type: 'codeSearchStatus'; status: 'received' | 'cancelled' | 'error'; error?: string }
+  | { type: 'versions'; state: WikiVersionsState }
+  | { type: 'versionCompare'; result: VersionCompareResult | null; showDiff?: boolean }
   | { type: 'tab'; tab: PanelTab; pagePath?: string; openAsk?: boolean }
   | { type: 'notice'; kind: 'info' | 'success' | 'warn' | 'error'; message: string; action?: NoticeAction };
 
@@ -684,6 +757,7 @@ export type WebviewToExt =
   | { type: 'openPage'; path: string }
   | { type: 'openTab'; tab: PanelTab }
   | { type: 'openWikiLibraryItem'; kbPath: string }
+  | { type: 'closeWiki' }
   | { type: 'openWikiLibraryFolder'; kbPath: string }
   | { type: 'removeWikiLibraryItem'; kbPath: string }
   | { type: 'refreshWikiLibrary' }
@@ -705,7 +779,13 @@ export type WebviewToExt =
   | { type: 'testConnection'; provider: ProviderId }
   | { type: 'listModels'; provider: ProviderId }
   | { type: 'ask'; question: string }
+  | { type: 'askWithCode'; question: string }
   | { type: 'saveAnswer'; question: string; answer: string; sources: string[] }
+  | { type: 'integrateAnswer'; question: string; answer: string }
+  | { type: 'listVersions' }
+  | { type: 'createVersion'; note?: string }
+  | { type: 'compareVersions'; from: string; to: string; showDiff?: boolean }
+  | { type: 'restoreVersion'; version: string }
   | { type: 'generateWiki' }
   | { type: 'openSettings' }
   | { type: 'refresh' };
